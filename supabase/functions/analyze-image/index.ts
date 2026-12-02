@@ -1052,6 +1052,35 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'content-type': 'application/json' } });
 }
 
+// ---- Rate limiting (see migration 0007). Per-client hourly cap plus a global
+// daily cap, so a leaked URL can't drain the Anthropic budget. Limits are
+// tunable via env without a redeploy of the app.
+const PER_CLIENT_HOURLY = Number(Deno.env.get('ANALYZE_PER_CLIENT_HOURLY') || 20);
+const GLOBAL_DAILY = Number(Deno.env.get('ANALYZE_GLOBAL_DAILY') || 3000);
+
+async function consumeQuota(bucket: string, limit: number, windowSeconds: number): Promise<boolean> {
+  const url = Deno.env.get('SUPABASE_URL');
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!url || !key) return true; // not configured: fail open rather than break captures
+  try {
+    const res = await fetch(`${url}/rest/v1/rpc/consume_analysis_quota`, {
+      method: 'POST',
+      headers: { apikey: key, Authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ p_bucket: bucket, p_limit: limit, p_window_seconds: windowSeconds }),
+    });
+    if (!res.ok) { console.warn('rate limit rpc failed', res.status); return true; }
+    return (await res.json()) === true;
+  } catch (e) {
+    console.warn('rate limit rpc error', e);
+    return true;
+  }
+}
+
+function clientId(req: Request): string {
+  const fwd = req.headers.get('x-forwarded-for') ?? '';
+  return fwd.split(',')[0].trim() || req.headers.get('cf-connecting-ip') || 'unknown';
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
@@ -1064,6 +1093,13 @@ Deno.serve(async (req) => {
   if (!imageBase64 || typeof imageBase64 !== 'string') return json({ error: 'imageBase64 required' }, 400);
   if (!ALLOWED_MEDIA.has(mediaType)) return json({ error: 'Unsupported image type' }, 400);
   if (imageBase64.length > MAX_BASE64) return json({ error: 'Image is too large' }, 413);
+
+  if (!(await consumeQuota(`ip:${clientId(req)}`, PER_CLIENT_HOURLY, 3600))) {
+    return json({ error: "You've analyzed a lot of fits this hour. Try again a little later." }, 429);
+  }
+  if (!(await consumeQuota('global', GLOBAL_DAILY, 86400))) {
+    return json({ error: 'outft is very busy right now. Please try again later.' }, 429);
+  }
 
   const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
   if (!apiKey) return json({ error: 'ANTHROPIC_API_KEY not set' }, 500);
