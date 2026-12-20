@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import {
   ActivityIndicator,
   Animated,
@@ -13,9 +14,18 @@ import {
 import { colors, fonts } from '../theme';
 import { useApp } from '../state';
 import { backendAvailable } from '../lib/supabase';
-import { resetPassword, signInWithEmail, signOutSupabase, signUpWithEmail, upsertProfile } from '../lib/authApi';
+import {
+  ensureProfile,
+  resetPassword,
+  signInWithAppleToken,
+  signInWithEmail,
+  signOutSupabase,
+  signUpWithEmail,
+  upsertProfile,
+} from '../lib/authApi';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const NETWORK_ERROR = "couldn't reach outft — check your connection and try again";
 const CREAM = colors.creamDark; // #F0EBE3
 
 
@@ -29,6 +39,14 @@ export default function SignInScreen() {
   const [busy, setBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const resetBusy = useRef(false);
+  const [appleAvailable, setAppleAvailable] = useState(false);
+  const [appleBusy, setAppleBusy] = useState(false);
+
+  // Sign in with Apple exists only on iOS 13+ devices.
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => {});
+  }, []);
 
   const fade = useRef(new Animated.Value(1)).current;
   const slide = useRef(new Animated.Value(0)).current;
@@ -49,6 +67,58 @@ export default function SignInScreen() {
 
   const startEmail = () => {
     transitionTo(2);
+  };
+
+  const startApple = async () => {
+    if (appleBusy) return;
+    setAuthError(null);
+    if (!backendAvailable()) {
+      setAuthError('sign-in is unavailable right now — try again later');
+      return;
+    }
+    setAppleBusy(true);
+    try {
+      const cred = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+      });
+      if (!cred.identityToken) {
+        setAuthError("apple sign-in didn't complete — try again");
+        return;
+      }
+      const res = await signInWithAppleToken(cred.identityToken);
+      if (!res.ok) {
+        setAuthError(/network|fetch/i.test(res.error ?? '') ? NETWORK_ERROR : "apple sign-in failed — try again");
+        return;
+      }
+      // Apple shares the name and email only on the first sign-in.
+      const appleName = [cred.fullName?.givenName, cred.fullName?.familyName].filter(Boolean).join(' ');
+      const appleEmail = cred.email ?? '';
+      const prof = await ensureProfile(appleName, appleEmail ? appleEmail.split('@')[0] : 'outfitter');
+      if (!prof.ok) {
+        signOutSupabase().catch(() => {});
+        setAuthError("couldn't finish setting up your account — try again");
+        return;
+      }
+      const displayName = prof.displayName ?? (appleName || 'you');
+      update({
+        signedIn: true,
+        guestMode: false,
+        email: appleEmail,
+        profileName: displayName,
+        userId: res.userId ?? prof.userId ?? null,
+        authMode: 'supabase',
+      });
+      navigate('home');
+      welcome(displayName);
+    } catch (e: any) {
+      // The user closing Apple's sheet isn't an error worth showing.
+      if (e?.code !== 'ERR_REQUEST_CANCELED') setAuthError("apple sign-in didn't complete — try again");
+    } finally {
+      setAppleBusy(false);
+    }
   };
 
   const startGuest = () => {
@@ -102,7 +172,6 @@ export default function SignInScreen() {
     showToast('offline demo mode');
   };
 
-  const NETWORK_ERROR = "couldn't reach outft — check your connection and try again";
 
   const finish = async () => {
     if (!canContinue) return;
@@ -196,6 +265,16 @@ export default function SignInScreen() {
               <Pressable style={[s.pill, s.pillFilled]} onPress={startEmail}>
                 <Text style={s.pillFilledText}>Continue with email</Text>
               </Pressable>
+              {appleAvailable ? (
+                <AppleAuthentication.AppleAuthenticationButton
+                  buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                  buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE_OUTLINE}
+                  cornerRadius={999}
+                  style={[s.appleBtn, appleBusy && { opacity: 0.5 }]}
+                  onPress={startApple}
+                />
+              ) : null}
+              {step === 1 && authError ? <Text style={[s.error, { textAlign: 'center' }]}>{authError}</Text> : null}
               <Pressable style={s.guest} onPress={startGuest} hitSlop={8}>
                 <Text style={s.guestText}>EXPLORE AS GUEST</Text>
               </Pressable>
@@ -312,6 +391,7 @@ const s = StyleSheet.create({
   pillOutlineText: {
     fontFamily: fonts.sansMedium, fontSize: 13, letterSpacing: 1, color: CREAM,
   },
+  appleBtn: { width: '100%', height: 50 },
   guest: { alignItems: 'center', paddingVertical: 10 },
   guestText: {
     fontFamily: fonts.sans, fontSize: 11, letterSpacing: 2,
