@@ -8,6 +8,7 @@ import { dirname, join } from 'path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
 
+app.set('trust proxy', true);
 app.use(cors());
 app.use(express.json({ limit: '20mb' }));
 app.use(express.static(join(__dirname, 'public')));
@@ -18,7 +19,23 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, isConfigured: Boolean(process.env.ANTHROPIC_API_KEY) });
 });
 
+// Simple in-memory per-IP rate limit so the public endpoint can't drain the
+// Anthropic budget. Resets on restart; fine for a single Railway instance.
+const RATE_LIMIT = Number(process.env.ANALYZE_PER_IP_HOURLY || 20);
+const hits = new Map();
+function rateLimited(ip) {
+  const now = Date.now();
+  const recent = (hits.get(ip) || []).filter((t) => now - t < 3_600_000);
+  recent.push(now);
+  hits.set(ip, recent);
+  if (hits.size > 10_000) hits.clear();
+  return recent.length > RATE_LIMIT;
+}
+
 app.post('/api/analyze', async (req, res) => {
+  if (rateLimited(req.ip || 'unknown')) {
+    return res.status(429).json({ error: "You've analyzed a lot of fits this hour. Try again a little later." });
+  }
   const { imageBase64, mediaType = 'image/jpeg' } = req.body;
   if (!imageBase64) return res.status(400).json({ error: 'imageBase64 required' });
   if (typeof imageBase64 !== 'string') return res.status(400).json({ error: 'imageBase64 must be a string' });
