@@ -5,6 +5,7 @@ import { colors, fonts } from '../theme';
 import { affiliateUrl, BRAND_PICKS, ECHO_POSTS, Post, POSTS, postIdxFromId } from '../data';
 import { LatestOutfit, useApp } from '../state';
 import { backendAvailable } from '../lib/supabase';
+import { SHOW_DEMO_CONTENT } from '../beta';
 import { deleteOutfit, fetchMyOutfitById } from '../lib/historyApi';
 import { Avatar, BookmarkIcon, CommentIcon, Header, initialsFrom, Photo, Rule, SectionLabel, Tag } from '../ui';
 import { SaveSheet } from '../ui-save-sheet';
@@ -136,6 +137,25 @@ export default function PostDetailScreen() {
     }
   };
 
+
+  // Real builds show only the user's own other captures here; generated echo
+  // posts and demo brand picks are development-only placeholder content.
+  const echoes: Post[] = isMine
+    ? [
+        ...captures
+          .filter((c) => c.id !== serverId && (!post.photoUri || c.photoUri !== post.photoUri))
+          .slice(0, 2)
+          .map(captureToPost),
+        ...(SHOW_DEMO_CONTENT ? [BRAND_PICKS[Math.abs(post.idx) % BRAND_PICKS.length]] : []),
+      ]
+    : SHOW_DEMO_CONTENT
+      ? [
+          ECHO_POSTS[(post.idx + 1) % ECHO_POSTS.length],
+          ECHO_POSTS[(post.idx + 2) % ECHO_POSTS.length],
+          BRAND_PICKS[post.idx % BRAND_PICKS.length],
+        ]
+      : [];
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.paper }}>
       <Header
@@ -199,22 +219,10 @@ export default function PostDetailScreen() {
           {/* Echoes + a sponsored brand pick matched to this look.
               Own posts show the user's real other captures (no fake echoes);
               demo/sponsored posts keep the demo echo thumbnails. */}
+          {echoes.length > 0 ? (<>
           <SectionLabel style={{ marginTop: 24 }}>ECHOES + PICKS FOR THIS LOOK</SectionLabel>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-            {(isMine
-              ? [
-                  ...captures
-                    .filter((c) => c.id !== serverId && (!post.photoUri || c.photoUri !== post.photoUri))
-                    .slice(0, 2)
-                    .map(captureToPost),
-                  BRAND_PICKS[Math.abs(post.idx) % BRAND_PICKS.length],
-                ]
-              : [
-                  ECHO_POSTS[(post.idx + 1) % ECHO_POSTS.length],
-                  ECHO_POSTS[(post.idx + 2) % ECHO_POSTS.length],
-                  BRAND_PICKS[post.idx % BRAND_PICKS.length],
-                ]
-            ).map((p, i) => (
+            {echoes.map((p, i) => (
               <Pressable
                 key={`${p.idx}-${i}`}
                 style={{ flex: 1 }}
@@ -227,6 +235,7 @@ export default function PostDetailScreen() {
               </Pressable>
             ))}
           </View>
+          </>) : null}
 
           {isMine && (
             <Pressable onPress={confirmDelete} hitSlop={10} style={{ marginTop: 24 }}>

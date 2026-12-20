@@ -18,12 +18,10 @@ import { resetPassword, signInWithEmail, signOutSupabase, signUpWithEmail, upser
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const CREAM = colors.creamDark; // #F0EBE3
 
-type Path = 'email' | 'apple';
 
 export default function SignInScreen() {
   const { update, navigate, showToast } = useApp();
   const [step, setStep] = useState<1 | 2>(1);
-  const [path, setPath] = useState<Path>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -50,14 +48,6 @@ export default function SignInScreen() {
   };
 
   const startEmail = () => {
-    setPath('email');
-    transitionTo(2);
-  };
-
-  const startApple = () => {
-    // Don't persist signedIn yet — only finish() commits, so killing the app
-    // on step 2 can't restore a half-finished ghost session.
-    setPath('apple');
     transitionTo(2);
   };
 
@@ -68,11 +58,12 @@ export default function SignInScreen() {
   };
 
   const emailValid = EMAIL_RE.test(email.trim());
-  const showEmailError = path === 'email' && emailTouched && email.trim().length > 0 && !emailValid;
+  const showEmailError = emailTouched && email.trim().length > 0 && !emailValid;
   const canContinue =
     !busy &&
     name.trim().length > 0 &&
-    (path === 'apple' || (emailValid && password.length >= 6));
+    emailValid &&
+    password.length >= 6;
 
   const onForgotPassword = async () => {
     if (busy || resetBusy.current) return;
@@ -95,27 +86,34 @@ export default function SignInScreen() {
     showToast('welcome, ' + first);
   };
 
-  // Local-only fallback so demos keep working without a backend.
-  const finishLocal = (offline: boolean) => {
+  // Local-only demo account. Only used in development builds with no backend
+  // configured — never in a real build, where a failed sign-in must show an
+  // error rather than silently creating an account that never syncs.
+  const finishLocal = () => {
     update({
       signedIn: true,
       guestMode: false,
-      email: path === 'email' ? email.trim() : '',
+      email: email.trim(),
       profileName: name.trim(),
       userId: null,
       authMode: 'demo',
     });
     navigate('home');
-    if (offline) showToast('offline demo mode');
-    else welcome(name.trim());
+    showToast('offline demo mode');
   };
+
+  const NETWORK_ERROR = "couldn't reach outft — check your connection and try again";
 
   const finish = async () => {
     if (!canContinue) return;
     setAuthError(null);
 
-    if (path === 'apple' || !backendAvailable()) {
-      finishLocal(path === 'email');
+    if (!backendAvailable()) {
+      if (__DEV__) {
+        finishLocal();
+      } else {
+        setAuthError('sign-in is unavailable right now — try again later');
+      }
       return;
     }
 
@@ -132,7 +130,7 @@ export default function SignInScreen() {
       let res = await signInWithEmail(cleanEmail, password);
       if (!res.ok) {
         if (res.error === 'BACKEND_UNAVAILABLE' || /network|fetch/i.test(res.error ?? '')) {
-          finishLocal(true);
+          setAuthError(NETWORK_ERROR);
           return;
         }
         // Invalid credentials: either wrong password or no account yet — try sign-up.
@@ -151,7 +149,7 @@ export default function SignInScreen() {
           setAuthError('wrong password — try again');
           return;
         } else if (/network|fetch/i.test(signup.error ?? '') || signup.error === 'BACKEND_UNAVAILABLE') {
-          finishLocal(true);
+          setAuthError(NETWORK_ERROR);
           return;
         } else {
           setAuthError(signup.error?.toLowerCase() ?? 'sign in failed');
@@ -170,8 +168,9 @@ export default function SignInScreen() {
       navigate('home');
       welcome(displayName);
     } catch {
-      // Never crash the sign-in screen — degrade to local demo mode.
-      finishLocal(true);
+      // Never crash the sign-in screen, and never fake an account: show the
+      // error so the user can retry.
+      setAuthError(NETWORK_ERROR);
     } finally {
       setBusy(false);
     }
@@ -197,9 +196,6 @@ export default function SignInScreen() {
               <Pressable style={[s.pill, s.pillFilled]} onPress={startEmail}>
                 <Text style={s.pillFilledText}>Continue with email</Text>
               </Pressable>
-              <Pressable style={[s.pill, s.pillOutline]} onPress={startApple}>
-                <Text style={s.pillOutlineText}>{''}  Continue with Apple</Text>
-              </Pressable>
               <Pressable style={s.guest} onPress={startGuest} hitSlop={8}>
                 <Text style={s.guestText}>EXPLORE AS GUEST</Text>
               </Pressable>
@@ -216,7 +212,7 @@ export default function SignInScreen() {
 
             <Text style={s.heading}>Create your trace.</Text>
 
-            {path === 'email' && (
+            {(
               <View style={s.field}>
                 <TextInput
                   style={s.input}
@@ -236,7 +232,7 @@ export default function SignInScreen() {
               </View>
             )}
 
-            {path === 'email' && (
+            {(
               <View style={s.field}>
                 <TextInput
                   style={s.input}

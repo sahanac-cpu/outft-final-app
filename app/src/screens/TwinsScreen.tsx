@@ -5,6 +5,7 @@ import { BRAND_PICKS } from '../data';
 import { LatestOutfit, useApp } from '../state';
 import { computeDna, fetchMyOutfits } from '../lib/historyApi';
 import { fetchPlacements } from '../lib/adsApi';
+import { SHOW_DEMO_CONTENT } from '../beta';
 import { DnaWheel, Photo, Rule, SectionLabel } from '../ui';
 
 const EMPTY_WHEEL = [
@@ -19,7 +20,7 @@ export default function TwinsScreen() {
   const monthNum = String(new Date().getMonth() + 1).padStart(2, '0');
   const { navigate, captures } = useApp();
   const [serverItems, setServerItems] = useState<LatestOutfit[]>([]);
-  const [placements, setPlacements] = useState(BRAND_PICKS);
+  const [placements, setPlacements] = useState(SHOW_DEMO_CONTENT ? BRAND_PICKS : []);
 
   // Remote sponsored placements; fetchPlacements falls back to BRAND_PICKS
   // on any error, so this slot is never empty.
@@ -134,6 +135,7 @@ export default function TwinsScreen() {
       </View>
 
       {/* Sponsored picks — clearly labeled */}
+      {picks.length > 0 ? (<>
       <SectionLabel style={{ marginTop: 32 }}>CURATED FOR YOUR DNA</SectionLabel>
       <View style={s.grid}>
         {picks.map((p) => (
@@ -146,6 +148,7 @@ export default function TwinsScreen() {
           </Pressable>
         ))}
       </View>
+      </>) : null}
     </ScrollView>
   );
 }

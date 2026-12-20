@@ -220,6 +220,15 @@ export default function CameraScreen() {
   const runDirect = async (p: { uri: string; base64?: string | null; mt: string }) => {
     setStatusText('Reading your style DNA…');
     const { result: res, isMock } = await analyzeOutfitReal({ uri: p.uri, base64: p.base64, mediaType: p.mt });
+    if (isMock && !__DEV__) {
+      // In real builds never show a canned reading as if it were the user's:
+      // testers would judge the model on fake output and we'd never hear that
+      // analysis broke. Show the failure and offer a retry instead.
+      setIsDemo(false);
+      setResult(null);
+      setCanRetry(true);
+      return;
+    }
     setIsDemo(isMock);
     setResult(res);
   };
@@ -524,7 +533,7 @@ export default function CameraScreen() {
                 {statusText === 'uploading…' || statusText === 'in queue…' ? statusText : WAIT_LINES[waitIdx]}
               </Text>
             ) : canRetry && !result ? (
-              <Text style={s.reading}>analysis didn’t complete</Text>
+              <Text style={s.reading}>couldn’t analyze this fit — check your connection and try again</Text>
             ) : result ? (
               <View>
                 {isDemo ? <Text style={s.demoLabel}>demo analysis</Text> : null}
