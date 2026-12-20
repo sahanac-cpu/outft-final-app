@@ -93,3 +93,55 @@ export async function upsertProfile(username: string, displayName: string): Prom
     return { ok: false, error: e?.message ?? 'NETWORK_ERROR' };
   }
 }
+
+// Sign in with Apple (iOS). The app gets an identity token from Apple's native
+// sheet and exchanges it for a Supabase session. Requires the Apple provider
+// to be enabled in Supabase (Authentication → Providers → Apple) with this
+// app's bundle id (com.outft.app) listed as an authorized client id.
+export async function signInWithAppleToken(identityToken: string): Promise<AuthResult> {
+  if (!supabase) return { ok: false, error: OFFLINE };
+  try {
+    const { data, error } = await supabase.auth.signInWithIdToken({ provider: 'apple', token: identityToken });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, userId: data.user?.id };
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? 'NETWORK_ERROR' };
+  }
+}
+
+// Returns the signed-in user's profile, creating one if this is their first
+// sign-in. Apple only shares the user's name on the very first sign-in, so
+// `suggestedName` may be empty for returning users — their stored profile
+// is used instead.
+export async function ensureProfile(
+  suggestedName: string,
+  fallbackHandle: string,
+): Promise<AuthResult & { displayName?: string }> {
+  if (!supabase) return { ok: false, error: OFFLINE };
+  try {
+    const { data: userData, error: userErr } = await supabase.auth.getUser();
+    const userId = userData?.user?.id;
+    if (userErr || !userId) return { ok: false, error: 'AUTH_REQUIRED' };
+
+    const { data: existing } = await supabase
+      .from('profiles')
+      .select('display_name')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (existing?.display_name) return { ok: true, userId, displayName: existing.display_name };
+
+    const displayName = suggestedName.trim() || fallbackHandle;
+    const base =
+      displayName.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'outfitter';
+    // Usernames are unique: retry with a short suffix if the base is taken.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const username = attempt === 0 ? base : `${base}_${Math.floor(1000 + Math.random() * 9000)}`;
+      const res = await upsertProfile(username, displayName);
+      if (res.ok) return { ok: true, userId, displayName };
+      if (res.error !== 'USERNAME_TAKEN') return res;
+    }
+    return { ok: false, error: 'USERNAME_TAKEN' };
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? 'NETWORK_ERROR' };
+  }
+}
