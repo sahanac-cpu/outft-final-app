@@ -6,6 +6,7 @@ import { LatestOutfit, useApp } from '../state';
 import { BellIcon, CommentIcon, initialsFrom, Photo, pressDim, SectionLabel } from '../ui';
 import { fetchMyOutfits } from '../lib/historyApi';
 import { fetchPlacements, HOME_FALLBACK } from '../lib/adsApi';
+import { SHOW_DEMO_CONTENT } from '../beta';
 
 const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
@@ -39,7 +40,7 @@ export default function HomeScreen() {
   const { navigate, profileName, avatarUri, latestOutfit, captures } = useApp();
   const firstName = profileName.split(' ')[0];
   const [serverItems, setServerItems] = useState<LatestOutfit[]>([]);
-  const [homeAd, setHomeAd] = useState<Post>(HOME_FALLBACK[0]);
+  const [homeAd, setHomeAd] = useState<Post | null>(SHOW_DEMO_CONTENT ? HOME_FALLBACK[0] : null);
 
   // Remote sponsored spotlight; fetchPlacements falls back on any error,
   // so the card always has content.
@@ -125,14 +126,17 @@ export default function HomeScreen() {
       {/* Header */}
       <View style={s.headerRow}>
         <Text style={s.wordmark}>outft.</Text>
-        <View style={{ flexDirection: 'row', gap: 18 }}>
-          <Pressable onPress={() => navigate('messages')} hitSlop={8} style={pressDim}>
-            <CommentIcon size={20} />
-          </Pressable>
-          <Pressable onPress={() => navigate('activity')} hitSlop={8} style={pressDim}>
-            <BellIcon size={20} />
-          </Pressable>
-        </View>
+        {/* Messages and activity are demo-only until social is real. */}
+        {SHOW_DEMO_CONTENT ? (
+          <View style={{ flexDirection: 'row', gap: 18 }}>
+            <Pressable onPress={() => navigate('messages')} hitSlop={8} style={pressDim}>
+              <CommentIcon size={20} />
+            </Pressable>
+            <Pressable onPress={() => navigate('activity')} hitSlop={8} style={pressDim}>
+              <BellIcon size={20} />
+            </Pressable>
+          </View>
+        ) : null}
       </View>
 
       {/* Greeting */}
@@ -218,11 +222,13 @@ export default function HomeScreen() {
 
       {/* Brand spotlight — one sponsored slot per style lane, served from
           sponsored_placements (surface 'home') with a hardcoded fallback. */}
-      <View style={s.sponsorCard}>
-        <Text style={s.sponsorLabel}>SPONSORED · {homeAd.dna.toUpperCase()}</Text>
-        <Text style={s.sponsorBrand}>{homeAd.handle}</Text>
-        <Text style={s.sponsorCopy}>{homeAd.caption}</Text>
-      </View>
+      {homeAd ? (
+        <View style={s.sponsorCard}>
+          <Text style={s.sponsorLabel}>SPONSORED · {homeAd.dna.toUpperCase()}</Text>
+          <Text style={s.sponsorBrand}>{homeAd.handle}</Text>
+          <Text style={s.sponsorCopy}>{homeAd.caption}</Text>
+        </View>
+      ) : null}
 
       {/* Friends */}
       <SectionLabel style={{ marginTop: 32, marginBottom: 12 }}>FRIENDS</SectionLabel>

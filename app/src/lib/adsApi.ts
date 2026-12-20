@@ -6,6 +6,7 @@
 // and the app never crashes without a network.
 import { supabase } from './supabase';
 import { BRAND_PICKS, Post, postIdxFromId } from '../data';
+import { SHOW_DEMO_CONTENT } from '../beta';
 
 export type AdSurface = 'twins' | 'home';
 
@@ -45,6 +46,9 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const cache: Partial<Record<AdSurface, { at: number; posts: Post[] }>> = {};
 
 function fallbackFor(surface: AdSurface): Post[] {
+  // Demo brand picks are placeholder content — real builds show nothing
+  // rather than fake sponsors when no live placements exist.
+  if (!SHOW_DEMO_CONTENT) return [];
   return surface === 'twins' ? BRAND_PICKS : HOME_FALLBACK;
 }
 
