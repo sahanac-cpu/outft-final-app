@@ -26,17 +26,25 @@ Deno.serve(async (req) => {
   if (!imageBase64 || typeof imageBase64 !== "string") return json({ error: "imageBase64 required" }, 400);
   if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mediaType)) return json({ error: "unsupported_type" }, 400);
   if (imageBase64.length > 7_000_000) return json({ error: "image_too_large" }, 413);
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({
-      model: MODEL, max_tokens: 600, system: SYSTEM,
-      messages: [{ role: "user", content: [
-        { type: "image", source: { type: "base64", media_type: mediaType, data: imageBase64 } },
-        { type: "text", text: "Analyze the style DNA of this outfit." }] }],
-    }),
-  });
-  if (!r.ok) { console.error("anthropic", r.status, await r.text()); return json({ error: "analysis_failed" }, 502); }
+  const models = [MODEL, "claude-sonnet-4-6"];
+  let r!: Response;
+  for (const model of models) {
+    r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({
+        model, max_tokens: 600, system: SYSTEM,
+        messages: [{ role: "user", content: [
+          { type: "image", source: { type: "base64", media_type: mediaType, data: imageBase64 } },
+          { type: "text", text: "Analyze the style DNA of this outfit." }] }],
+      }),
+    });
+    if (r.status !== 404) break;
+  }
+  if (!r.ok) {
+    const t = await r.text(); console.error("anthropic", r.status, t);
+    return json({ error: /credit balance/i.test(t) ? "analysis_billing" : "analysis_failed" }, 502);
+  }
   const m = await r.json();
   const raw: string = m.content?.[0]?.text ?? "";
   const match = raw.match(/\{[\s\S]*\}/);
