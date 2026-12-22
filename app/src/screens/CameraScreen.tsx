@@ -3,31 +3,39 @@ import { Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from 'react
 import * as ImagePicker from 'expo-image-picker';
 import { colors, fonts } from '../theme';
 import { AnalysisResult, CATEGORIES } from '../data';
-import { analyzeOutfitReal } from '../analyze';
+import * as api from '../api';
 import { useApp, LatestOutfit } from '../state';
 import { Header, Photo, PillButton, Tag } from '../ui';
 
 const BAR_WIDTHS = [1, 3, 2, 1, 2, 3, 1, 1, 2, 3, 2, 1, 3, 1, 2, 2, 3, 1, 2, 1, 3, 2, 1, 3, 1, 2, 3, 1, 2, 2];
 
 export default function CameraScreen() {
-  const { navigate, update, showToast, outfitCount, captures } = useApp();
+  const { navigate, update, showToast, outfitCount, captures, refreshAll, live } = useApp();
+  const [asset, setAsset] = useState<{ base64: string; mediaType: string } | null>(null);
+  const [publish, setPublish] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const [category, setCategory] = useState('daily');
   const [photo, setPhoto] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [overlayOpen, setOverlayOpen] = useState(false);
 
-  const handlePicked = async (asset: ImagePicker.ImagePickerAsset) => {
-    setPhoto(asset.uri);
+  const handlePicked = async (a: ImagePicker.ImagePickerAsset) => {
+    setPhoto(a.uri);
     setResult(null);
+    setError('');
     setAnalyzing(true);
     setOverlayOpen(true);
-    const res = await analyzeOutfitReal({
-      uri: asset.uri,
-      base64: asset.base64,
-      mediaType: asset.mimeType ?? 'image/jpeg',
-    });
-    setResult(res);
+    let b64 = a.base64 ?? '';
+    if (b64.startsWith('data:')) b64 = b64.split(',')[1];
+    const mediaType = a.mimeType ?? 'image/jpeg';
+    setAsset({ base64: b64, mediaType });
+    try {
+      setResult(await api.analyzeImage(b64, mediaType));
+    } catch (e: any) {
+      setError(e.message);
+    }
     setAnalyzing(false);
   };
 
@@ -48,22 +56,24 @@ export default function CameraScreen() {
   const closeOverlay = () => { setOverlayOpen(false); };
   const retake = () => { setPhoto(null); setResult(null); setOverlayOpen(false); };
 
-  const share = () => {
-    if (!photo || !result) return;
-    const record: LatestOutfit = {
-      id: String(Date.now()),
-      photoUri: photo,
-      result,
-      category,
-      capturedAt: new Date().toISOString(),
-    };
-    update({
-      latestOutfit: record,
-      captures: [record, ...captures],
-      outfitCount: outfitCount + 1,
-    });
-    showToast('trace shared');
-    navigate('home');
+  const share = async () => {
+    if (!photo || !result || !asset || saving) return;
+    setSaving(true);
+    try {
+      const out = await api.logOutfit({
+        base64: asset.base64, mediaType: asset.mediaType, category, caption: '', result, publish,
+      });
+      const record: LatestOutfit = {
+        id: out.outfitId, photoUri: photo, result, category, capturedAt: new Date().toISOString(),
+      };
+      update({ latestOutfit: record, captures: [record, ...captures], outfitCount: outfitCount + 1 });
+      showToast(out.streak.current > 1 ? `${out.streak.current}-day streak` : 'trace saved');
+      navigate('home');
+      refreshAll();
+    } catch (e: any) {
+      setError(e.message ?? 'Could not save. Try again.');
+    }
+    setSaving(false);
   };
 
   const catLabel = CATEGORIES.find((c) => c.key === category)?.label ?? 'Daily';
@@ -127,11 +137,11 @@ export default function CameraScreen() {
           >
           <View style={s.card}>
             <Text style={s.brand}>OUTFT.</Text>
-            <Text style={s.recordNo}>fit of record · no. {144 + outfitCount}</Text>
+            <Text style={s.recordNo}>fit of record · no. {(live.dna?.outfit_count ?? 0) + 1}</Text>
             <Photo uri={photo} style={{ width: '100%', aspectRatio: 3 / 4, marginTop: 10 }} />
             <View style={s.dashed} />
-            <Text style={s.metaRow}>{catLabel} · 22 June 2026</Text>
-            <Text style={s.metaRow}>14:32 · afternoon window</Text>
+            <Text style={s.metaRow}>{catLabel} · {new Date().toDateString().slice(4)}</Text>
+            <Text style={s.metaRow}>{new Date().toTimeString().slice(0, 5)}</Text>
             {analyzing ? (
               <Text style={s.reading}>Reading your style DNA…</Text>
             ) : result ? (
@@ -150,6 +160,8 @@ export default function CameraScreen() {
                   {result.tags.map((t) => <Tag key={t} label={t} />)}
                 </View>
               </View>
+            ) : error ? (
+              <Text style={[s.reading, { color: colors.error }]}>{error}</Text>
             ) : null}
             <View style={s.barcode}>
               {BAR_WIDTHS.map((w, i) => (
@@ -160,8 +172,11 @@ export default function CameraScreen() {
           </View>
           </ScrollView>
           <View style={s.actions}>
+            <Pressable onPress={() => setPublish(!publish)} style={{ position: 'absolute', top: -34, alignSelf: 'center' }}>
+              <Text style={{ fontFamily: fonts.sans, fontSize: 11, color: colors.ink }}>{publish ? '◉ share to feed + twins' : '○ keep private'}</Text>
+            </Pressable>
             <PillButton label="retake" onPress={retake} style={{ flex: 1, paddingVertical: 11 }} />
-            <PillButton label="share trace" filled onPress={share} disabled={analyzing || !result} style={{ flex: 1, paddingVertical: 11 }} />
+            <PillButton label={saving ? "saving…" : "share trace"} filled onPress={share} disabled={analyzing || !result || saving} style={{ flex: 1, paddingVertical: 11 }} />
           </View>
         </View>
       ) : null}

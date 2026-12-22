@@ -12,8 +12,8 @@ const DELTAS = [
 ];
 
 export default function DnaScreen() {
-  const { goBack, navigate, latestOutfit } = useApp();
-  const dna = latestOutfit?.result.aesthetics ?? DNA_DEFAULT;
+  const { goBack, navigate, latestOutfit, live } = useApp();
+  const dna = live.dna?.aesthetics?.length ? live.dna.aesthetics : latestOutfit?.result.aesthetics ?? DNA_DEFAULT;
 
   const rows: { label: string; go: () => void }[] = [
     { label: 'ft. twin · @lenav — 94% echo · closest style match', go: () => navigate('twins') },

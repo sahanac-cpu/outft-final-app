@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../theme';
-import { ECHO_POSTS, FEED_POSTS, POSTS, commentsFor, Post } from '../data';
+import { commentsFor, Post } from '../data';
 import { useApp } from '../state';
 import { Avatar, Photo, Rule, SectionLabel } from '../ui';
 import { SaveSheet } from '../ui-save-sheet';
@@ -32,7 +32,7 @@ function FeedArticle({ post, idx }: { post: Post; idx: number }) {
         <Text style={s.artName}>{name}</Text>
         <Text style={s.artDate}>{post.date}</Text>
       </View>
-      <Photo tone={post.tone} style={s.artPhoto} />
+      <Photo uri={post.photoUri} tone={post.tone} style={s.artPhoto} />
       <Text style={s.artCaption}>{post.caption}</Text>
       <View style={s.artActions}>
         <Pressable onPress={() => setLiked(!liked)} hitSlop={8}>
@@ -41,29 +41,35 @@ function FeedArticle({ post, idx }: { post: Post; idx: number }) {
         <Pressable onPress={onBookmark} hitSlop={8}>
           <Text style={{ fontSize: 16, color: colors.ink }}>{savedIn ? '▣' : '▢'}</Text>
         </Pressable>
-        <Pressable onPress={goComments} hitSlop={8}>
-          <Text style={s.artMeta}>{preview.length} comments</Text>
-        </Pressable>
       </View>
       <SaveSheet post={post} visible={sheetOpen} onClose={() => setSheetOpen(false)} />
-      {preview.map((c, i) => (
-        <Text key={i} style={s.previewComment}>
-          <Text style={{ fontFamily: fonts.sansMedium }}>{c.name}</Text>
-          {'  '}{c.text}
-        </Text>
-      ))}
-      <Pressable onPress={goComments} hitSlop={6}>
-        <Text style={s.viewAll}>View all comments</Text>
-      </Pressable>
+
     </View>
   );
 }
 
 export default function HomeScreen() {
-  const { navigate, profileName, streak, latestOutfit } = useApp();
+  const { navigate, profileName, latestOutfit, live, showToast } = useApp();
   const firstName = profileName.split(' ')[0];
-  const insight = latestOutfit?.result.insight
-    ?? 'This week, your style has been tracing quiet confidence. 5 people echoed your fits.';
+  const st = live.streakInfo;
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const todayPost = live.myPosts[0];
+  const todayUri = latestOutfit?.photoUri ?? todayPost?.photoUri;
+  const insight = latestOutfit?.result.insight ?? live.myPosts.find((p) => p.dna)?.dna
+    ?? 'Log your first outfit to see your Style DNA take shape.';
+  const echoes = live.feedPosts.slice(0, 6);
+  const friends = live.feedPosts.slice(0, 5);
+  const streakSub = st.logged_today ? 'logged today · streak safe'
+    : st.current > 0 ? 'log today to keep it alive' : 'log an outfit to start your streak';
+  // last 7 days ending today: filled when inside the current streak
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(); d.setDate(d.getDate() - (6 - i));
+    const ago = 6 - i;
+    const startAgo = st.logged_today ? 0 : 1;
+    const filled = st.current > 0 && ago >= startAgo && ago < startAgo + st.current;
+    return { label: DAYS[(d.getDay() + 6) % 7], filled, today: ago === 0 };
+  });
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.paper }} contentContainerStyle={s.content}>
@@ -71,59 +77,45 @@ export default function HomeScreen() {
       <View style={s.headerRow}>
         <Text style={s.wordmark}>outft.</Text>
         <View style={{ flexDirection: 'row', gap: 18 }}>
-          <Pressable onPress={() => navigate('messages')} hitSlop={8}>
+          <Pressable onPress={() => showToast('messages coming soon')} hitSlop={8}>
             <Text style={s.headerGlyph}>✉</Text>
           </Pressable>
-          <Pressable onPress={() => navigate('activity')} hitSlop={8}>
+          <Pressable onPress={() => showToast('activity coming soon')} hitSlop={8}>
             <Text style={s.headerGlyph}>🔔</Text>
           </Pressable>
         </View>
       </View>
 
       {/* Greeting */}
-      <Text style={s.h1}>Good morning, {firstName}.</Text>
+      <Text style={s.h1}>{greeting}, {firstName}.</Text>
       <Text style={s.h1Italic}>Your trace continues.</Text>
 
       {/* Streak card */}
       <Pressable style={s.streakCard} onPress={() => navigate('profile')}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-          <Text style={s.streakNum}>{streak}</Text>
+          <Text style={s.streakNum}>{st.current}</Text>
           <View style={{ flex: 1 }}>
-            <Text style={s.streakLabel}>Day streak</Text>
-            <Text style={s.streakSub}>capture today to keep it alive</Text>
+            <Text style={s.streakLabel}>Day streak · best {st.longest}</Text>
+            <Text style={s.streakSub}>{streakSub}</Text>
           </View>
         </View>
         <View style={s.daysRow}>
-          {DAYS.map((d, i) => {
-            if (i < 4) {
-              return (
-                <View key={i} style={[s.dayCircle, s.dayFilled]}>
-                  <Text style={[s.dayText, { color: colors.paper }]}>{d}</Text>
-                </View>
-              );
-            }
-            if (i === 4) {
-              return (
-                <Pressable key={i} style={[s.dayCircle, s.dayToday]} onPress={() => navigate('camera')}>
-                  <Text style={s.dayText}>{d}</Text>
-                </Pressable>
-              );
-            }
-            return (
-              <View key={i} style={[s.dayCircle, s.dayFuture]}>
-                <Text style={[s.dayText, { color: colors.faint }]}>{d}</Text>
-              </View>
-            );
-          })}
+          {days.map((d, i) => d.filled ? (
+            <View key={i} style={[s.dayCircle, s.dayFilled]}><Text style={[s.dayText, { color: colors.paper }]}>{d.label}</Text></View>
+          ) : d.today ? (
+            <Pressable key={i} style={[s.dayCircle, s.dayToday]} onPress={() => navigate('camera')}><Text style={s.dayText}>{d.label}</Text></Pressable>
+          ) : (
+            <View key={i} style={[s.dayCircle, s.dayFuture]}><Text style={[s.dayText, { color: colors.faint }]}>{d.label}</Text></View>
+          ))}
         </View>
       </Pressable>
 
       {/* Today's trace */}
       <SectionLabel style={{ marginTop: 30, marginBottom: 12 }}>TODAY'S TRACE</SectionLabel>
-      <Pressable onPress={() => navigate('postDetail', { post: POSTS[0] })}>
-        <Photo uri={latestOutfit?.photoUri} tone="#DFDFDF" style={s.todayPhoto} />
+      <Pressable onPress={() => (todayPost ? navigate('postDetail', { post: todayPost }) : navigate('camera'))}>
+        <Photo uri={todayUri} tone="#DFDFDF" style={s.todayPhoto} />
         <View style={s.todayBar}>
-          <Text style={s.todayBarText}>Today's trace · 22 June</Text>
+          <Text style={s.todayBarText}>{todayUri ? "Today's trace · " + new Date().toDateString().slice(4, 10) : 'Tap to log your first outfit'}</Text>
           <Pressable onPress={() => navigate('camera')} hitSlop={10}>
             <Text style={{ fontSize: 14, color: colors.ink }}>✎</Text>
           </Pressable>
@@ -136,9 +128,10 @@ export default function HomeScreen() {
         <Text style={s.sectionAside}>FITS THAT MATCH YOURS</Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-        {ECHO_POSTS.map((p) => (
+        {echoes.length === 0 && <Text style={s.streakSub}>No echoes yet — they appear as other people share fits.</Text>}
+        {echoes.map((p) => (
           <Pressable key={p.idx} onPress={() => navigate('postDetail', { post: p })}>
-            <Photo tone={p.tone} style={s.echoPhoto} />
+            <Photo uri={p.photoUri} tone={p.tone} style={s.echoPhoto} />
             <View style={s.echoBadge}>
               <Text style={s.echoBadgeText}>{p.handle}</Text>
             </View>
@@ -151,25 +144,16 @@ export default function HomeScreen() {
         <Text style={s.insightText}>{insight}</Text>
       </View>
 
-      {/* Wear this again */}
-      <Pressable style={s.wearCard} onPress={() => navigate('postDetail', { post: POSTS[8] })}>
-        <Photo tone={POSTS[8].tone} style={{ width: 56, height: 70, borderRadius: 6 }} />
-        <View style={{ flex: 1 }}>
-          <Text style={s.wearKicker}>WEAR THIS AGAIN · 72°F</Text>
-          <Text style={s.wearTitle}>linen jacket day</Text>
-          <Text style={s.wearCopy}>you traced this on 9 June — same light, same mood.</Text>
-        </View>
-      </Pressable>
-
       {/* Friends' traces */}
       <View style={s.sectionRow}>
         <Text style={s.sectionTitle}>Friends' traces</Text>
-        <Text style={s.sectionDate}>22 June</Text>
+        <Text style={s.sectionDate}>{new Date().toDateString().slice(4, 10)}</Text>
       </View>
-      {FEED_POSTS.slice(0, 2).map((post, idx) => (
+      {friends.length === 0 && <Text style={s.streakSub}>Nothing here yet. Share a fit and invite friends to join the beta.</Text>}
+      {friends.map((post, idx) => (
         <View key={post.idx}>
           <FeedArticle post={post} idx={idx} />
-          {idx === 0 ? <Rule style={{ marginVertical: 24 }} /> : null}
+          {idx < friends.length - 1 ? <Rule style={{ marginVertical: 24 }} /> : null}
         </View>
       ))}
     </ScrollView>
