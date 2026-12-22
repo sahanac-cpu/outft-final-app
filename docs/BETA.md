@@ -1,0 +1,13 @@
+# outft. beta (branch beta-dec22)
+
+Run: `cd app && npm i --legacy-peer-deps && npx expo start` (press `w` for web, or scan with Expo Go).
+
+## What the beta does (live Supabase project "outft.")
+- Identity-first onboarding (name + username -> style personality -> goals -> email/password), Supabase Auth, log in / log out, delete account (`delete_my_account` RPC).
+- Capture/upload an outfit -> photo to private Storage bucket `outfits` -> Claude Style DNA via edge function `analyze-outfit` -> saved with `log_outfit` RPC.
+- Daily streaks (`user_streaks`): current + longest, resets after a missed day, shown on Home and Profile.
+- Style DNA = average of your analyses (`get_my_dna`). Style twins = cosine similarity of DNA across public profiles (`get_style_twins`). Feed of published fits (`get_feed`). Recommendations: followed people + twins + sponsored brands matched on DNA (`get_recommendations`). Follow/unfollow (`toggle_follow`).
+
+## Backend changes (additive only): `supabase/migrations/0008`, `0009`; edge function `supabase/functions/analyze-outfit`.
+## Needs: edge secret `ANTHROPIC_API_KEY` (Supabase dashboard > Edge Functions > Secrets).
+## Not in beta: messages, comments, activity, Wrapped, premium purchase (screens still exist but are unlinked or demo).

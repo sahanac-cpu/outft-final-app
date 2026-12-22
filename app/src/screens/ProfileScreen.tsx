@@ -95,10 +95,10 @@ export default function ProfileScreen() {
           <Pressable onPress={() => navigate('dna')} style={st.card}>
             <SectionLabel>THIS MONTH</SectionLabel>
             <Text style={{ fontFamily: fonts.serif, fontSize: 18, color: colors.ink, marginTop: 8 }}>
-              Silhouette became 8% more structured.
+              {live.dna?.aesthetics?.[0] ? `Leaning ${live.dna.aesthetics[0].label.toLowerCase()} (${live.dna.aesthetics[0].pct}%).` : 'Log a fit to see your DNA.'}
             </Text>
             <Text style={{ fontFamily: fonts.sans, fontSize: 11, color: colors.muted, marginTop: 6 }}>
-              Proof of wear — your trace is shifting toward sharper lines and quieter palettes.
+              Your Style DNA is the average of every fit you log.
             </Text>
           </Pressable>
 
