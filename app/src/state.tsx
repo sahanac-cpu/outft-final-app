@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AnalysisResult, Post } from './data';
+import { supabase } from './supabase';
+import * as api from './api';
 
 export type ScreenKey =
   | 'signin' | 'home' | 'camera' | 'twins' | 'profile' | 'dna' | 'wrapped'
@@ -38,7 +40,7 @@ const DEFAULT_STATE: PersistedState = {
   guestMode: false,
   email: '',
   profileName: 'Elena Voss',
-  streak: 14,
+  streak: 0,
   outfitCount: 0,
   latestOutfit: null,
   following: [],
@@ -59,7 +61,28 @@ export interface NavParams {
   collectionName?: string;
 }
 
+export interface LiveData {
+  userId: string | null;
+  username: string;
+  streakInfo: api.Streak;
+  dna: api.Dna | null;
+  feedPosts: Post[];
+  feedItems: api.FeedItem[];
+  twins: api.Twin[];
+  recs: api.Recs | null;
+  myPosts: Post[];
+  loading: boolean;
+}
+const EMPTY_LIVE: LiveData = {
+  userId: null, username: '', streakInfo: { current: 0, longest: 0, last_logged_on: null, logged_today: false },
+  dna: null, feedPosts: [], feedItems: [], twins: [], recs: null, myPosts: [], loading: false,
+};
+
 interface AppContextValue extends PersistedState {
+  live: LiveData;
+  refreshAll: () => Promise<void>;
+  onSignedIn: (userId: string) => Promise<void>;
+  logout: () => Promise<void>;
   screen: ScreenKey;
   params: NavParams;
   navigate: (s: ScreenKey, params?: NavParams) => void;
@@ -83,15 +106,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [params, setParams] = useState<NavParams>({});
   const [history, setHistory] = useState<{ screen: ScreenKey; params: NavParams }[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [live, setLive] = useState<LiveData>(EMPTY_LIVE);
+
+  const refreshAll = async () => {
+    setLive((l) => ({ ...l, loading: true }));
+    const safe = async <T,>(f: () => Promise<T>, d: T): Promise<T> => { try { return await f(); } catch (e) { console.warn(e); return d; } };
+    const [streakInfo, dna, feedItems, twins, recs, myPosts] = await Promise.all([
+      safe(api.getStreak, EMPTY_LIVE.streakInfo), safe(api.getDna, null as api.Dna | null),
+      safe(api.getFeed, [] as api.FeedItem[]), safe(api.getTwins, [] as api.Twin[]),
+      safe(api.getRecs, null as api.Recs | null), safe(api.getMyOutfits, [] as Post[]),
+    ]);
+    const feedPosts = await safe(() => api.feedToPosts(feedItems), [] as Post[]);
+    setLive((l) => ({ ...l, streakInfo, dna, feedItems, feedPosts, twins, recs, myPosts, loading: false }));
+  };
+
+  const onSignedIn = async (userId: string) => {
+    const prof = await api.getMyProfile();
+    setLive((l) => ({ ...l, userId, username: prof?.username ?? '' }));
+    setState((st) => {
+      const next = { ...st, signedIn: true, guestMode: false, profileName: prof?.display_name ?? st.profileName };
+      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+    await refreshAll();
+  };
+
+  const logout = async () => {
+    await api.signOut();
+    setLive(EMPTY_LIVE);
+    persist({ ...DEFAULT_STATE });
+    setHistory([]); setParams({}); setScreen('signin');
+  };
 
   useEffect(() => {
     (async () => {
       try {
         const raw = await AsyncStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const loaded = { ...DEFAULT_STATE, ...JSON.parse(raw) } as PersistedState;
-          setState(loaded);
-          if (loaded.signedIn || loaded.guestMode) setScreen('home');
+        if (raw) setState({ ...DEFAULT_STATE, ...JSON.parse(raw) } as PersistedState);
+        const { data } = await supabase.auth.getSession();
+        if (data.session) {
+          setScreen('home');
+          setHydrated(true);
+          await onSignedIn(data.session.user.id);
+          return;
         }
       } catch {}
       setHydrated(true);
@@ -105,6 +162,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<AppContextValue>(() => ({
     ...state,
+    live, refreshAll, onSignedIn, logout,
     screen,
     params,
     hydrated,
@@ -152,7 +210,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setToast(msg);
       setTimeout(() => setToast(null), 1800);
     },
-  }), [state, screen, params, history, toast, hydrated]);
+  }), [state, screen, params, history, toast, hydrated, live]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

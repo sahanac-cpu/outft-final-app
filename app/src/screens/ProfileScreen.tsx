@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../theme';
 import { useApp } from '../state';
-import { BADGES, CATEGORIES, POSTS, SIGNATURE_COLORS } from '../data';
+import { BADGES, CATEGORIES, Post, SIGNATURE_COLORS } from '../data';
 import { Photo, PillButton, Polaroid, SectionLabel, Tag } from '../ui';
 
 const TABS = ['Trace', 'Saves', 'Backlog', 'Badges'] as const;
@@ -16,18 +16,22 @@ const GROUPINGS = ['occasions', 'months', 'years'] as const;
 const LIGHT_DOT = (c: string) => ['#FFFFFF', '#F0EBE3', '#E8D8C4'].includes(c.toUpperCase()) || ['#FFFFFF', '#F0EBE3', '#E8D8C4'].includes(c);
 
 export default function ProfileScreen() {
-  const { navigate, showToast, latestOutfit, outfitCount, streak, profileName, collections } = useApp();
+  const { navigate, showToast, latestOutfit, profileName, collections, live, logout } = useApp();
+  const streak = live.streakInfo.current;
+  const [confirmDel, setConfirmDel] = useState(false);
   const [tab, setTab] = useState<TabKey>('Trace');
   const [grouping, setGrouping] = useState<(typeof GROUPINGS)[number]>('occasions');
 
-  const sigTags = latestOutfit?.result.tags ?? ['Quiet luxury', 'Old money', 'Scandi'];
-  const totalFits = 87 + outfitCount;
+  const sigTags = live.dna?.tags?.length ? live.dna.tags.slice(0, 4) : latestOutfit?.result.tags ?? ['log a fit', 'to see', 'your tags'];
+  const totalFits = live.dna?.outfit_count ?? 0;
+  const byMonth: Record<string, Post[]> = {};
+  live.myPosts.forEach((p) => { const k = p.date.slice(0, 3) + ' ' + p.date.slice(-4); (byMonth[k] ??= []).push(p); });
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.paper }} contentContainerStyle={{ paddingBottom: 48 }}>
       {/* Cover */}
       <View style={{ height: 240 }}>
-        <Photo uri={latestOutfit?.photoUri} tone="#C4B098" style={{ width: '100%', height: 240 }} />
+        <Photo uri={latestOutfit?.photoUri ?? live.myPosts[0]?.photoUri} tone="#C4B098" style={{ width: '100%', height: 240 }} />
         <Pressable
           onPress={() => showToast('settings')}
           hitSlop={12}
@@ -46,7 +50,7 @@ export default function ProfileScreen() {
       <View style={{ alignItems: 'center', marginTop: -6, paddingHorizontal: 22 }}>
         <Text style={{ fontFamily: fonts.serif, fontSize: 32, color: colors.ink }}>{profileName}</Text>
         <Text style={{ fontFamily: fonts.sans, fontSize: 9, letterSpacing: 2, color: colors.sand, marginTop: 4 }}>
-          TRACING SINCE 12.03.25
+          @{live.username.toUpperCase()}
         </Text>
       </View>
 
@@ -54,9 +58,9 @@ export default function ProfileScreen() {
       <View style={st.stats}>
         <StatCell num={String(totalFits)} label="outfits traced" />
         <View style={st.statDiv} />
-        <StatCell num="142" label="days captured" />
+        <StatCell num={String(live.streakInfo.longest)} label="best streak" />
         <View style={st.statDiv} />
-        <StatCell num="31" label="echoes found" onPress={() => navigate('twins')} />
+        <StatCell num={String(live.twins.length)} label="twins found" onPress={() => navigate('twins')} />
         <View style={st.statDiv} />
         <StatCell num={String(streak)} label="day streak" />
       </View>
@@ -101,7 +105,7 @@ export default function ProfileScreen() {
           <Pressable onPress={() => navigate('camera')} style={[st.card, { flexDirection: 'row', alignItems: 'center', gap: 14 }]}>
             <Text style={{ fontFamily: fonts.serif, fontSize: 28, color: colors.ink }}>{streak}</Text>
             <Text style={{ fontFamily: fonts.sans, fontSize: 11, color: colors.muted, flex: 1 }}>
-              day streak · capture today to keep it alive
+              day streak · best {live.streakInfo.longest} · {live.streakInfo.logged_today ? 'logged today' : 'log today to keep it alive'}
             </Text>
           </Pressable>
 
@@ -163,38 +167,30 @@ export default function ProfileScreen() {
             Your wear archive. Every outfit becomes evidence of a style in motion.
           </Text>
 
-          {grouping === 'occasions' && CATEGORIES.slice(0, 4).map((cat, i) => (
-            <View key={cat.key} style={{ marginTop: 22 }}>
-              <SectionLabel>{cat.label}</SectionLabel>
-              <View style={{ flexDirection: 'row', gap: 12, marginTop: 12 }}>
-                {[0, 1, 2, 3].map((j) => {
-                  const post = POSTS[i * 4 + j];
-                  return (
-                    <Polaroid
-                      key={j}
-                      width={82}
-                      tone={post.tone}
-                      tiltIndex={j}
-                      meta={`Jun ${22 - j} · ${cat.label}`}
-                      number={`No. 0${j + 1}`}
-                      onPress={() => navigate('postDetail', { post })}
-                    />
-                  );
-                })}
-              </View>
-            </View>
+          {live.myPosts.length === 0 && (
+            <Text style={{ fontFamily: fonts.sans, fontSize: 12, color: colors.faint, marginTop: 18 }}>No fits yet. Capture your first outfit to start your archive.</Text>
+          )}
+          {Object.entries(byMonth).map(([k, posts]) => (
+            <PolaroidGrid key={k} title={k} posts={posts} onTap={(p) => navigate('postDetail', { post: p })} />
           ))}
 
-          {grouping === 'months' && (
-            <>
-              <PolaroidGrid title="June" posts={POSTS.slice(0, 12)} onTap={(p) => navigate('postDetail', { post: p })} />
-              <PolaroidGrid title="May" posts={POSTS.slice(24, 30)} onTap={(p) => navigate('postDetail', { post: p })} />
-            </>
-          )}
-
-          {grouping === 'years' && (
-            <PolaroidGrid title="2026" posts={POSTS.slice(0, 12)} onTap={(p) => navigate('postDetail', { post: p })} />
-          )}
+          <Pressable onPress={logout} style={{ marginTop: 36, alignItems: 'center' }}>
+            <Text style={{ fontFamily: fonts.sansMedium, fontSize: 11, letterSpacing: 2, color: colors.ink }}>LOG OUT</Text>
+          </Pressable>
+          <Pressable
+            onPress={async () => {
+              if (!confirmDel) { setConfirmDel(true); showToast('tap again to permanently delete'); return; }
+              const { supabase } = await import('../supabase');
+              const { error } = await supabase.rpc('delete_my_account');
+              if (error) { showToast(error.message); return; }
+              await logout();
+            }}
+            style={{ marginTop: 18, alignItems: 'center' }}
+          >
+            <Text style={{ fontFamily: fonts.sans, fontSize: 10, letterSpacing: 1.5, color: colors.error }}>
+              {confirmDel ? 'TAP AGAIN TO DELETE ACCOUNT' : 'DELETE ACCOUNT'}
+            </Text>
+          </Pressable>
 
           <Pressable onPress={() => navigate('premium')} style={st.lockRow}>
             <Text style={{ fontFamily: fonts.sans, fontSize: 11, color: colors.sand }}>
@@ -243,7 +239,7 @@ function StatCell({ num, label, onPress }: { num: string; label: string; onPress
 }
 
 function PolaroidGrid({ title, posts, onTap }: {
-  title: string; posts: typeof POSTS; onTap: (p: (typeof POSTS)[number]) => void;
+  title: string; posts: Post[]; onTap: (p: Post) => void;
 }) {
   return (
     <View style={{ marginTop: 22 }}>
@@ -253,6 +249,7 @@ function PolaroidGrid({ title, posts, onTap }: {
           <Polaroid
             key={p.idx}
             width={96}
+            uri={p.photoUri}
             tone={p.tone}
             tiltIndex={j}
             meta={p.date.split(' · ')[1] ?? p.date}
