@@ -1,161 +1,156 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  Animated,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
+  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { colors, fonts } from '../theme';
 import { useApp } from '../state';
+import * as api from '../api';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const CREAM = colors.creamDark; // #F0EBE3
+const USERNAME_RE = /^[a-z0-9._]{3,24}$/;
+const CREAM = colors.creamDark;
+const PH = 'rgba(240,235,227,0.35)';
 
-type Path = 'email' | 'apple';
+type Mode = 'welcome' | 'login' | 'identity' | 'personality' | 'goals' | 'account';
+const ORDER: Mode[] = ['identity', 'personality', 'goals', 'account'];
+
+function Field(p: any) {
+  return <View style={s.field}><TextInput style={s.input} placeholderTextColor={PH} autoCorrect={false} {...p} /></View>;
+}
 
 export default function SignInScreen() {
-  const { update, navigate, showToast } = useApp();
-  const [step, setStep] = useState<1 | 2>(1);
-  const [path, setPath] = useState<Path>('email');
-  const [email, setEmail] = useState('');
+  const { onSignedIn, navigate, showToast } = useApp();
+  const [mode, setMode] = useState<Mode>('welcome');
   const [name, setName] = useState('');
-  const [emailTouched, setEmailTouched] = useState(false);
+  const [username, setUsername] = useState('');
+  const [personality, setPersonality] = useState('');
+  const [goals, setGoals] = useState<string[]>([]);
+  const [insp, setInsp] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-  const fade = useRef(new Animated.Value(1)).current;
-  const slide = useRef(new Animated.Value(0)).current;
+  const back = () => {
+    setError('');
+    const i = ORDER.indexOf(mode);
+    setMode(i > 0 ? ORDER[i - 1] : 'welcome');
+  };
+  const toggleGoal = (g: string) => setGoals((cur) => cur.includes(g) ? cur.filter((x) => x !== g) : cur.length < 3 ? [...cur, g] : cur);
 
-  const transitionTo = (next: 1 | 2) => {
-    Animated.parallel([
-      Animated.timing(fade, { toValue: 0, duration: 250, useNativeDriver: true }),
-      Animated.timing(slide, { toValue: 18, duration: 250, useNativeDriver: true }),
-    ]).start(() => {
-      setStep(next);
-      slide.setValue(18);
-      Animated.parallel([
-        Animated.timing(fade, { toValue: 1, duration: 250, useNativeDriver: true }),
-        Animated.timing(slide, { toValue: 0, duration: 250, useNativeDriver: true }),
-      ]).start();
-    });
+  const uname = username.trim().toLowerCase();
+  const canNext: Record<Mode, boolean> = {
+    welcome: true,
+    login: EMAIL_RE.test(email.trim()) && password.length >= 6,
+    identity: name.trim().length > 0 && USERNAME_RE.test(uname),
+    personality: !!personality,
+    goals: goals.length > 0,
+    account: EMAIL_RE.test(email.trim()) && password.length >= 8,
   };
 
-  const startEmail = () => {
-    setPath('email');
-    transitionTo(2);
+  const finish = async () => {
+    setBusy(true); setError('');
+    try {
+      let uid: string;
+      if (mode === 'login') uid = await api.signIn(email, password);
+      else {
+        uid = await api.signUp({ email, password, username: uname, displayName: name, personality, goals, inspirations: insp });
+        showToast('welcome, ' + name.trim().split(/\s+/)[0].toLowerCase());
+      }
+      navigate('home');
+      await onSignedIn(uid);
+    } catch (e: any) {
+      setError(e.message ?? 'Something went wrong.');
+    } finally { setBusy(false); }
   };
-
-  const startApple = () => {
-    setPath('apple');
-    update({ signedIn: true, guestMode: false, email: '' });
-    transitionTo(2);
+  const next = () => {
+    if (!canNext[mode]) return;
+    setError('');
+    if (mode === 'login' || mode === 'account') return finish();
+    const i = ORDER.indexOf(mode);
+    setMode(ORDER[i + 1]);
   };
+  const stepNo = ORDER.indexOf(mode) + 1;
 
-  const startGuest = () => {
-    update({ signedIn: true, guestMode: true, email: '' });
-    navigate('home');
-    showToast('guest mode');
-  };
-
-  const emailValid = EMAIL_RE.test(email.trim());
-  const showEmailError = path === 'email' && emailTouched && email.trim().length > 0 && !emailValid;
-  const canContinue = name.trim().length > 0 && (path === 'apple' || emailValid);
-
-  const finish = () => {
-    if (!canContinue) return;
-    update({
-      signedIn: true,
-      guestMode: false,
-      email: path === 'email' ? email.trim() : '',
-      profileName: name.trim(),
-    });
-    navigate('home');
-    const first = name.trim().split(/\s+/)[0].toLowerCase();
-    showToast('welcome, ' + first);
-  };
+  if (mode === 'welcome') {
+    return (
+      <View style={s.root}>
+        <View style={s.stepOne}>
+          <View style={s.brand}>
+            <Text style={s.kicker}>STYLE DNA</Text>
+            <Text style={s.wordmark}>outft.</Text>
+            <Text style={s.tagline}>Your wardrobe leaves a trace.{'\n'}Start seeing the pattern.</Text>
+          </View>
+          <View style={s.actions}>
+            <Pressable style={[s.pill, s.pillFilled]} onPress={() => setMode('identity')}>
+              <Text style={s.pillFilledText}>Create your trace</Text>
+            </Pressable>
+            <Pressable style={[s.pill, s.pillOutline]} onPress={() => setMode('login')}>
+              <Text style={s.pillOutlineText}>I already have an account</Text>
+            </Pressable>
+            <Text style={s.legal}>By continuing, you agree to the Terms of Use and Privacy Policy.</Text>
+          </View>
+        </View>
+      </View>
+    );
+  }
 
   return (
-    <KeyboardAvoidingView
-      style={s.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <Animated.View style={{ flex: 1, opacity: fade, transform: [{ translateY: slide }] }}>
-        {step === 1 ? (
-          <View style={s.stepOne}>
-            <View style={s.brand}>
-              <Text style={s.kicker}>STYLE DNA</Text>
-              <Text style={s.wordmark}>outft.</Text>
-              <Text style={s.tagline}>
-                Your wardrobe leaves a trace.{'\n'}Start seeing the pattern.
-              </Text>
-            </View>
+    <KeyboardAvoidingView style={s.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={s.stepTwo} keyboardShouldPersistTaps="handled">
+        <Pressable onPress={mode === 'login' ? () => setMode('welcome') : back} hitSlop={14} style={s.back}>
+          <Text style={s.backGlyph}>←</Text>
+        </Pressable>
+        {mode !== 'login' && <Text style={s.kicker}>STEP {stepNo} OF 4</Text>}
 
-            <View style={s.actions}>
-              <Pressable style={[s.pill, s.pillFilled]} onPress={startEmail}>
-                <Text style={s.pillFilledText}>Continue with email</Text>
-              </Pressable>
-              <Pressable style={[s.pill, s.pillOutline]} onPress={startApple}>
-                <Text style={s.pillOutlineText}>{''}  Continue with Apple</Text>
-              </Pressable>
-              <Pressable style={s.guest} onPress={startGuest} hitSlop={8}>
-                <Text style={s.guestText}>EXPLORE AS GUEST</Text>
-              </Pressable>
-              <Text style={s.legal}>
-                By continuing, you agree to the Terms of Use and Privacy Policy.
-              </Text>
-            </View>
-          </View>
-        ) : (
-          <View style={s.stepTwo}>
-            <Pressable onPress={() => transitionTo(1)} hitSlop={14} style={s.back}>
-              <Text style={s.backGlyph}>←</Text>
+        {mode === 'login' && (<>
+          <Text style={s.heading}>Welcome back.</Text>
+          <Field value={email} onChangeText={setEmail} placeholder="email" keyboardType="email-address" autoCapitalize="none" />
+          <Field value={password} onChangeText={setPassword} placeholder="password" secureTextEntry autoCapitalize="none" />
+        </>)}
+
+        {mode === 'identity' && (<>
+          <Text style={s.heading}>Who are you?</Text>
+          <Field value={name} onChangeText={setName} placeholder="your name" />
+          <Field value={username} onChangeText={(t: string) => setUsername(t.replace(/\s/g, ''))} placeholder="username (a–z, 0–9, . _)" autoCapitalize="none" />
+          {username.length > 0 && !USERNAME_RE.test(uname) && <Text style={s.error}>3–24 characters: letters, numbers, . and _</Text>}
+        </>)}
+
+        {mode === 'personality' && (<>
+          <Text style={s.heading}>Your style personality.</Text>
+          <Text style={s.sub}>Pick the one that sounds most like you. Your DNA will sharpen it.</Text>
+          {api.PERSONALITIES.map((p) => (
+            <Pressable key={p.key} style={[s.card, personality === p.key && s.cardOn]} onPress={() => setPersonality(p.key)}>
+              <Text style={[s.cardTitle, personality === p.key && { color: colors.ink }]}>{p.label}</Text>
+              <Text style={[s.cardSub, personality === p.key && { color: colors.muted }]}>{p.blurb}</Text>
             </Pressable>
+          ))}
+        </>)}
 
-            <Text style={s.heading}>Create your trace.</Text>
-
-            {path === 'email' && (
-              <View style={s.field}>
-                <TextInput
-                  style={s.input}
-                  value={email}
-                  onChangeText={setEmail}
-                  onBlur={() => setEmailTouched(true)}
-                  onSubmitEditing={() => setEmailTouched(true)}
-                  placeholder="your email"
-                  placeholderTextColor="rgba(240,235,227,0.35)"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                {showEmailError && (
-                  <Text style={s.error}>that doesn't look like an email</Text>
-                )}
-              </View>
-            )}
-
-            <View style={s.field}>
-              <TextInput
-                style={s.input}
-                value={name}
-                onChangeText={setName}
-                placeholder="your name"
-                placeholderTextColor="rgba(240,235,227,0.35)"
-                autoCorrect={false}
-              />
-            </View>
-
-            <Pressable
-              style={[s.pill, s.pillFilled, s.continueBtn, !canContinue && { opacity: 0.35 }]}
-              onPress={finish}
-              disabled={!canContinue}
-            >
-              <Text style={s.pillFilledText}>Continue</Text>
-            </Pressable>
+        {mode === 'goals' && (<>
+          <Text style={s.heading}>What brings you here?</Text>
+          <Text style={s.sub}>Choose up to three.</Text>
+          <View style={s.chips}>
+            {api.GOALS.map((g) => (
+              <Pressable key={g} style={[s.chip, goals.includes(g) && s.chipOn]} onPress={() => toggleGoal(g)}>
+                <Text style={[s.chipText, goals.includes(g) && { color: colors.ink }]}>{g}</Text>
+              </Pressable>
+            ))}
           </View>
-        )}
-      </Animated.View>
+          <Field value={insp} onChangeText={setInsp} placeholder="style inspirations (optional)" />
+        </>)}
+
+        {mode === 'account' && (<>
+          <Text style={s.heading}>Save your trace.</Text>
+          <Field value={email} onChangeText={setEmail} placeholder="email" keyboardType="email-address" autoCapitalize="none" />
+          <Field value={password} onChangeText={setPassword} placeholder="password (8+ characters)" secureTextEntry autoCapitalize="none" />
+        </>)}
+
+        {!!error && <Text style={s.error}>{error}</Text>}
+        <Pressable style={[s.pill, s.pillFilled, s.continueBtn, (!canNext[mode] || busy) && { opacity: 0.35 }]} onPress={next} disabled={!canNext[mode] || busy}>
+          {busy ? <ActivityIndicator color={colors.ink} /> : <Text style={s.pillFilledText}>{mode === 'login' ? 'Log in' : mode === 'account' ? 'Create account' : 'Continue'}</Text>}
+        </Pressable>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -199,7 +194,7 @@ const s = StyleSheet.create({
   },
 
   // Step 2
-  stepTwo: { flex: 1, paddingHorizontal: 28, paddingTop: 64 },
+  stepTwo: { paddingHorizontal: 28, paddingTop: 64, paddingBottom: 40 },
   back: { alignSelf: 'flex-start', marginBottom: 28 },
   backGlyph: { fontSize: 22, color: CREAM },
   heading: { fontFamily: fonts.serif, fontSize: 30, color: CREAM, marginBottom: 36 },
@@ -214,4 +209,13 @@ const s = StyleSheet.create({
     color: colors.error, marginTop: 6,
   },
   continueBtn: { marginTop: 12 },
+  sub: { fontFamily: fonts.serifItalic, fontSize: 15, color: CREAM, opacity: 0.7, marginTop: -22, marginBottom: 22 },
+  card: { borderWidth: 1, borderColor: 'rgba(240,235,227,0.25)', borderRadius: 12, padding: 14, marginBottom: 10 },
+  cardOn: { backgroundColor: CREAM, borderColor: CREAM },
+  cardTitle: { fontFamily: fonts.serif, fontSize: 18, color: CREAM },
+  cardSub: { fontFamily: fonts.sans, fontSize: 12, color: 'rgba(240,235,227,0.6)', marginTop: 2 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 28 },
+  chip: { borderWidth: 1, borderColor: 'rgba(240,235,227,0.3)', borderRadius: 999, paddingVertical: 9, paddingHorizontal: 14 },
+  chipOn: { backgroundColor: CREAM, borderColor: CREAM },
+  chipText: { fontFamily: fonts.sans, fontSize: 12, color: CREAM },
 });
