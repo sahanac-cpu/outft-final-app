@@ -35,6 +35,8 @@ export default function CameraScreen() {
       setResult(await api.analyzeImage(b64, mediaType));
     } catch (e: any) {
       setError(e.message);
+      // analysis unavailable: still let the user save the outfit (streak counts)
+      setResult({ insight: 'Style analysis is unavailable right now. Your outfit will still be saved.', aesthetics: [], tags: [] });
     }
     setAnalyzing(false);
   };
