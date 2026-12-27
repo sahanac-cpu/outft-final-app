@@ -11,7 +11,7 @@ const USERNAME_RE = /^[a-z0-9._]{3,24}$/;
 const CREAM = colors.creamDark;
 const PH = 'rgba(240,235,227,0.35)';
 
-type Mode = 'welcome' | 'login' | 'identity' | 'personality' | 'goals' | 'account';
+type Mode = 'welcome' | 'login' | 'forgot' | 'identity' | 'personality' | 'goals' | 'account';
 const ORDER: Mode[] = ['identity', 'personality', 'goals', 'account'];
 
 function Field(p: any) {
@@ -30,6 +30,7 @@ export default function SignInScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
 
   const back = () => {
     setError('');
@@ -41,6 +42,7 @@ export default function SignInScreen() {
   const uname = username.trim().toLowerCase();
   const canNext: Record<Mode, boolean> = {
     welcome: true,
+    forgot: EMAIL_RE.test(email.trim()),
     login: EMAIL_RE.test(email.trim()) && password.length >= 6,
     identity: name.trim().length > 0 && USERNAME_RE.test(uname),
     personality: !!personality,
@@ -66,6 +68,12 @@ export default function SignInScreen() {
   const next = () => {
     if (!canNext[mode]) return;
     setError('');
+    if (mode === 'forgot') {
+      setBusy(true); setInfo('');
+      api.resetPassword(email).then(() => setInfo('If that email has an account, a reset link is on its way.'))
+        .catch((e) => setError(e.message ?? 'Could not send reset email.')).finally(() => setBusy(false));
+      return;
+    }
     if (mode === 'login' || mode === 'account') return finish();
     const i = ORDER.indexOf(mode);
     setMode(ORDER[i + 1]);
@@ -98,15 +106,24 @@ export default function SignInScreen() {
   return (
     <KeyboardAvoidingView style={s.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={s.stepTwo} keyboardShouldPersistTaps="handled">
-        <Pressable onPress={mode === 'login' ? () => setMode('welcome') : back} hitSlop={14} style={s.back}>
+        <Pressable onPress={mode === 'login' || mode === 'forgot' ? () => { setError(''); setInfo(''); setMode(mode === 'forgot' ? 'login' : 'welcome'); } : back} hitSlop={14} style={s.back}>
           <Text style={s.backGlyph}>←</Text>
         </Pressable>
-        {mode !== 'login' && <Text style={s.kicker}>STEP {stepNo} OF 4</Text>}
+        {mode !== 'login' && mode !== 'forgot' && <Text style={s.kicker}>STEP {stepNo} OF 4</Text>}
 
         {mode === 'login' && (<>
           <Text style={s.heading}>Welcome back.</Text>
           <Field value={email} onChangeText={setEmail} placeholder="email" keyboardType="email-address" autoCapitalize="none" />
           <Field value={password} onChangeText={setPassword} placeholder="password" secureTextEntry autoCapitalize="none" />
+          <Pressable onPress={() => { setError(''); setMode('forgot'); }} hitSlop={10} style={{ marginBottom: 20 }}>
+            <Text style={{ fontFamily: fonts.sans, fontSize: 12, color: CREAM, opacity: 0.7 }}>Forgot password?</Text>
+          </Pressable>
+        </>)}
+
+        {mode === 'forgot' && (<>
+          <Text style={s.heading}>Reset password.</Text>
+          <Field value={email} onChangeText={setEmail} placeholder="email" keyboardType="email-address" autoCapitalize="none" />
+          {!!info && <Text style={[s.sub, { marginTop: 0 }]}>{info}</Text>}
         </>)}
 
         {mode === 'identity' && (<>
@@ -148,7 +165,7 @@ export default function SignInScreen() {
 
         {!!error && <Text style={s.error}>{error}</Text>}
         <Pressable style={[s.pill, s.pillFilled, s.continueBtn, (!canNext[mode] || busy) && { opacity: 0.35 }]} onPress={next} disabled={!canNext[mode] || busy}>
-          {busy ? <ActivityIndicator color={colors.ink} /> : <Text style={s.pillFilledText}>{mode === 'login' ? 'Log in' : mode === 'account' ? 'Create account' : 'Continue'}</Text>}
+          {busy ? <ActivityIndicator color={colors.ink} /> : <Text style={s.pillFilledText}>{mode === 'login' ? 'Log in' : mode === 'forgot' ? 'Send reset link' : mode === 'account' ? 'Create account' : 'Continue'}</Text>}
         </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>

@@ -3,6 +3,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AnalysisResult, Post } from './data';
 import { supabase } from './supabase';
 import * as api from './api';
+import { Linking } from 'react-native';
+import { updateWidget } from './widget';
+
+const LIVE_KEY = 'outft.live-cache.v1';
 
 export type ScreenKey =
   | 'signin' | 'home' | 'camera' | 'twins' | 'profile' | 'dna' | 'wrapped'
@@ -39,7 +43,7 @@ const DEFAULT_STATE: PersistedState = {
   signedIn: false,
   guestMode: false,
   email: '',
-  profileName: 'Elena Voss',
+  profileName: '',
   streak: 0,
   outfitCount: 0,
   latestOutfit: null,
@@ -118,9 +122,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ]);
     const feedPosts = await safe(() => api.feedToPosts(feedItems), [] as Post[]);
     setLive((l) => ({ ...l, streakInfo, dna, feedItems, feedPosts, twins, recs, myPosts, loading: false }));
+    updateWidget(streakInfo, state.profileName.split(' ')[0]);
+    // cache for instant paint on next launch (photo URLs refresh on load)
+    AsyncStorage.setItem(LIVE_KEY, JSON.stringify({ streakInfo, dna, feedItems, feedPosts, twins, recs, myPosts })).catch(() => {});
   };
 
   const onSignedIn = async (userId: string) => {
+    // paint cached data immediately, then refresh from the server
+    try {
+      const c = await AsyncStorage.getItem(LIVE_KEY);
+      if (c) setLive((l) => ({ ...l, ...JSON.parse(c) }));
+    } catch {}
     const prof = await api.getMyProfile();
     setLive((l) => ({ ...l, userId, username: prof?.username ?? '' }));
     setState((st) => {
@@ -133,6 +145,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     await api.signOut();
+    AsyncStorage.removeItem(LIVE_KEY).catch(() => {});
+    updateWidget(EMPTY_LIVE.streakInfo, '');
     setLive(EMPTY_LIVE);
     persist({ ...DEFAULT_STATE });
     setHistory([]); setParams({}); setScreen('signin');
@@ -154,6 +168,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setHydrated(true);
     })();
   }, []);
+
+  // Widget / deep links: outft://camera, outft://home
+  useEffect(() => {
+    const go = (url: string | null) => {
+      if (!url || !signedInRef.current) return;
+      if (/\/\/camera/.test(url)) { setHistory([]); setParams({}); setScreen('camera'); }
+      else if (/\/\/home/.test(url)) { setHistory([]); setParams({}); setScreen('home'); }
+    };
+    Linking.getInitialURL().then(go).catch(() => {});
+    const sub = Linking.addEventListener('url', (e) => go(e.url));
+    return () => sub.remove();
+  }, []);
+  const signedInRef = React.useRef(false);
+  signedInRef.current = state.signedIn;
 
   const persist = (next: PersistedState) => {
     setState(next);

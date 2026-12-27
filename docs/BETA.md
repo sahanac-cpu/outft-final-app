@@ -11,3 +11,9 @@ Run: `cd app && npm i --legacy-peer-deps && npx expo start` (press `w` for web, 
 ## Backend changes (additive only): `supabase/migrations/0008`, `0009`; edge function `supabase/functions/analyze-outfit`.
 ## Needs: edge secret `ANTHROPIC_API_KEY` (Supabase dashboard > Edge Functions > Secrets).
 ## Not in beta: messages, comments, activity, Wrapped, premium purchase (screens still exist but are unlinked or demo).
+
+## Dec 27 polish
+- Forgot password flow (sends Supabase reset email; Site URL / redirect must be set in Supabase Auth settings).
+- Sign-up resumes if a prior attempt created the auth user but not the profile.
+- Cached live data for fast first paint; no mock name flash.
+- iOS widget (`app/targets/widget`, via @bacons/apple-targets): streak + 7 day dots, tap opens camera (`outft://camera`). Needs an EAS/Xcode build with App Group `group.app.outft.ios` enabled on the Apple account.

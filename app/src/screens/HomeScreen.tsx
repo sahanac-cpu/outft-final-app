@@ -87,7 +87,7 @@ export default function HomeScreen() {
       </View>
 
       {/* Greeting */}
-      <Text style={s.h1}>{greeting}, {firstName}.</Text>
+      <Text style={s.h1}>{greeting}{firstName ? `, ${firstName}` : ""}.</Text>
       <Text style={s.h1Italic}>Your trace continues.</Text>
 
       {/* Streak card */}
