@@ -35,7 +35,14 @@ export async function signUp(p: {
   personality: string; goals: string[]; inspirations: string;
 }) {
   const username = p.username.trim().toLowerCase();
-  const { data, error } = await supabase.auth.signUp({ email: p.email.trim(), password: p.password });
+  let { data, error } = await supabase.auth.signUp({ email: p.email.trim(), password: p.password });
+  // A previous attempt may have created the auth user but failed before the profile insert: resume it.
+  if (error && /already|registered/i.test(error.message)) {
+    const r = await supabase.auth.signInWithPassword({ email: p.email.trim(), password: p.password });
+    if (r.error) throw new Error('An account with this email already exists. Log in instead.');
+    if (await getMyProfile()) throw new Error('An account with this email already exists. Log in instead.');
+    data = r.data as any; error = null;
+  }
   err(error);
   if (!data.session) throw new Error('Check your email to confirm your account, then log in.');
   const { error: pe } = await supabase.from('profiles').insert({
@@ -54,6 +61,10 @@ export async function signIn(email: string, password: string) {
   const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
   err(error);
   return data.user!.id;
+}
+export async function resetPassword(email: string) {
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+  err(error);
 }
 export const signOut = () => supabase.auth.signOut();
 export async function getMyProfile() {
