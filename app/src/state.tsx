@@ -63,6 +63,8 @@ export interface NavParams {
   personKey?: string;
   commentsKey?: string;
   collectionName?: string;
+  userId?: string;
+  username?: string;
 }
 
 export interface LiveData {
@@ -75,11 +77,12 @@ export interface LiveData {
   twins: api.Twin[];
   recs: api.Recs | null;
   myPosts: Post[];
+  saved: Record<string, Post[]>;
   loading: boolean;
 }
 const EMPTY_LIVE: LiveData = {
   userId: null, username: '', streakInfo: { current: 0, longest: 0, last_logged_on: null, logged_today: false },
-  dna: null, feedPosts: [], feedItems: [], twins: [], recs: null, myPosts: [], loading: false,
+  dna: null, feedPosts: [], feedItems: [], twins: [], recs: null, myPosts: [], saved: {}, loading: false,
 };
 
 interface AppContextValue extends PersistedState {
@@ -110,21 +113,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [params, setParams] = useState<NavParams>({});
   const [history, setHistory] = useState<{ screen: ScreenKey; params: NavParams }[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const showToast = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 1800); };
   const [live, setLive] = useState<LiveData>(EMPTY_LIVE);
 
   const refreshAll = async () => {
     setLive((l) => ({ ...l, loading: true }));
     const safe = async <T,>(f: () => Promise<T>, d: T): Promise<T> => { try { return await f(); } catch (e) { console.warn(e); return d; } };
-    const [streakInfo, dna, feedItems, twins, recs, myPosts] = await Promise.all([
+    const [streakInfo, dna, feedItems, twins, recs, myPosts0, saved] = await Promise.all([
       safe(api.getStreak, EMPTY_LIVE.streakInfo), safe(api.getDna, null as api.Dna | null),
       safe(api.getFeed, [] as api.FeedItem[]), safe(api.getTwins, [] as api.Twin[]),
       safe(api.getRecs, null as api.Recs | null), safe(api.getMyOutfits, [] as Post[]),
+      safe(api.getSaved, {} as Record<string, Post[]>),
     ]);
-    const feedPosts = await safe(() => api.feedToPosts(feedItems), [] as Post[]);
-    setLive((l) => ({ ...l, streakInfo, dna, feedItems, feedPosts, twins, recs, myPosts, loading: false }));
+    const [feedPosts, myPosts] = await Promise.all([
+      safe(async () => api.withSocial(await api.feedToPosts(feedItems)), [] as Post[]),
+      safe(() => api.withSocial(myPosts0), myPosts0),
+    ]);
+    setLive((l) => ({ ...l, streakInfo, dna, feedItems, feedPosts, twins, recs, myPosts, saved, loading: false }));
     updateWidget(streakInfo, state.profileName.split(' ')[0]);
     // cache for instant paint on next launch (photo URLs refresh on load)
-    AsyncStorage.setItem(LIVE_KEY, JSON.stringify({ streakInfo, dna, feedItems, feedPosts, twins, recs, myPosts })).catch(() => {});
+    AsyncStorage.setItem(LIVE_KEY, JSON.stringify({ streakInfo, dna, feedItems, feedPosts, twins, recs, myPosts, saved })).catch(() => {});
   };
 
   const onSignedIn = async (userId: string) => {
@@ -190,6 +198,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<AppContextValue>(() => ({
     ...state,
+    savedPosts: Object.fromEntries(api.BOARDS.map((b) => [b, live.saved[b] ?? []])),
+    collections: {},
     live, refreshAll, onSignedIn, logout,
     screen,
     params,
@@ -211,33 +221,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     update: (patch) => persist({ ...state, ...patch }),
     toggleFollow: (personKey) => {
-      const following = state.following.includes(personKey)
-        ? state.following.filter((k) => k !== personKey)
-        : [...state.following, personKey];
-      persist({ ...state, following });
+      // personKey is the other user's id; persisted server-side
+      api.toggleFollow(personKey).then(() => refreshAll()).catch((e) => showToast(e.message));
     },
     savePost: (post, collection) => {
-      const board = state.savedPosts[collection] ?? [];
-      if (board.some((p) => p.idx === post.idx)) return;
-      persist({ ...state, savedPosts: { ...state.savedPosts, [collection]: [post, ...board] } });
+      if (!post.outfitId) { showToast('this post can\'t be saved'); return; }
+      setLive((l) => ({ ...l, saved: { ...l.saved, [collection]: [post, ...(l.saved[collection] ?? []).filter((p) => p.outfitId !== post.outfitId)] } }));
+      api.saveOutfit(post.outfitId, collection).then(() => refreshAll()).catch((e) => { showToast(e.message); refreshAll(); });
     },
     unsavePost: (post, collection) => {
-      const board = state.savedPosts[collection] ?? [];
-      persist({
-        ...state,
-        savedPosts: { ...state.savedPosts, [collection]: board.filter((p) => p.idx !== post.idx) },
-      });
+      if (!post.outfitId) return;
+      setLive((l) => ({ ...l, saved: { ...l.saved, [collection]: (l.saved[collection] ?? []).filter((p) => p.outfitId !== post.outfitId) } }));
+      api.unsaveOutfit(post.outfitId).catch((e) => { showToast(e.message); refreshAll(); });
     },
     isPostSaved: (post) => {
-      for (const [name, posts] of Object.entries(state.savedPosts)) {
-        if (posts.some((p) => p.idx === post.idx)) return name;
+      for (const [name, posts] of Object.entries(live.saved)) {
+        if (posts.some((p) => p.outfitId && p.outfitId === post.outfitId)) return name;
       }
       return null;
     },
-    showToast: (msg) => {
-      setToast(msg);
-      setTimeout(() => setToast(null), 1800);
-    },
+    showToast,
   }), [state, screen, params, history, toast, hydrated, live]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

@@ -1,30 +1,35 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { colors, fonts } from '../theme';
-import { CHATS, ChatMessage, PEOPLE } from '../data';
 import { useApp } from '../state';
 import { Avatar } from '../ui';
+import * as api from '../api';
 
 export default function ChatScreen() {
-  const { params, goBack, navigate, update, sentMessages } = useApp();
-  const key = params.personKey ?? 'lenav';
-  const person = PEOPLE.find((p) => p.key === key)!;
+  const { params, goBack, navigate, showToast, live } = useApp();
+  const partner = params.userId ?? '';
+  const uname = params.username ?? 'user';
+  const [messages, setMessages] = useState<api.Msg[]>([]);
   const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const timer = useRef<any>(null);
 
-  const messages: ChatMessage[] = [
-    ...(CHATS[key] ?? []),
-    ...sentMessages
-      .filter((m) => m.person === key)
-      .map((m): ChatMessage => ({ from: 'me', text: m.text, time: m.time })),
-  ];
+  const load = () => api.getThread(partner).then(setMessages).catch(() => {});
+  useEffect(() => {
+    load();
+    timer.current = setInterval(load, 5000); // light polling for new messages
+    return () => clearInterval(timer.current);
+  }, [partner]);
 
-  const send = () => {
+  const send = async () => {
     const trimmed = text.trim();
-    if (!trimmed) return;
-    update({ sentMessages: [...sentMessages, { person: key, text: trimmed, time: 'now' }] });
-    setText('');
+    if (!trimmed || sending) return;
+    setSending(true);
+    try { await api.sendMessage(partner, trimmed); setText(''); await load(); }
+    catch (e: any) { showToast(e.message ?? 'Could not send'); }
+    finally { setSending(false); }
   };
 
   return (
@@ -34,24 +39,24 @@ export default function ChatScreen() {
     >
       <View style={s.header}>
         <Pressable onPress={goBack} hitSlop={12}><Text style={s.hIcon}>←</Text></Pressable>
-        <Pressable style={s.hCenter} onPress={() => navigate('otherProfile', { personKey: key })}>
-          <Avatar initials={person.ava} color={person.color} size={28} />
-          <Text style={s.hName}>@{key}</Text>
+        <Pressable style={s.hCenter} onPress={() => navigate('otherProfile', { userId: partner, username: uname })}>
+          <Avatar initials={api.initials(uname)} color={api.colorFor(uname)} size={28} />
+          <Text style={s.hName}>@{uname}</Text>
         </Pressable>
         <View style={{ width: 24 }} />
       </View>
       <FlatList
         data={messages}
-        keyExtractor={(_, i) => String(i)}
+        keyExtractor={(m) => m.id}
         contentContainerStyle={s.list}
         renderItem={({ item }) => {
-          const mine = item.from === 'me';
+          const mine = item.sender_id === live.userId;
           return (
             <View style={[s.msgWrap, mine ? s.wrapMine : s.wrapTheirs]}>
               <View style={[s.bubble, mine ? s.bubbleMine : s.bubbleTheirs]}>
-                <Text style={[s.msgText, mine && { color: colors.paper }]}>{item.text}</Text>
+                <Text style={[s.msgText, mine && { color: colors.paper }]}>{item.body}</Text>
               </View>
-              <Text style={s.msgTime}>{item.time}</Text>
+              <Text style={s.msgTime}>{api.ago(item.created_at)}</Text>
             </View>
           );
         }}

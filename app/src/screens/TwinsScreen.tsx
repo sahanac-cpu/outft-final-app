@@ -95,12 +95,12 @@ export default function TwinsScreen() {
       {twins.map((t) => (
         <View key={t.user_id} style={s.friendRow}>
           <Avatar initials={api.initials(t.display_name)} color={api.colorFor(t.username)} size={40} />
-          <View style={{ flex: 1, marginLeft: 12 }}>
+          <Pressable style={{ flex: 1, marginLeft: 12 }} onPress={() => navigate('otherProfile', { userId: t.user_id, username: t.username })}>
             <Text style={{ fontFamily: fonts.sans, fontSize: 13, color: colors.ink }}>@{t.username} · {t.match}%</Text>
             <Text style={{ fontFamily: fonts.sans, fontSize: 11, color: colors.faint, marginTop: 2 }}>
               {t.outfit_count} fits · {(t.top_labels ?? []).slice(0, 2).join(', ').toLowerCase()}
             </Text>
-          </View>
+          </Pressable>
           <Pressable onPress={() => follow(t)} style={[s.followPill, t.is_following && { backgroundColor: colors.ink, borderColor: colors.ink }]}>
             <Text style={[s.followText, t.is_following && { color: colors.paper }]}>{t.is_following ? 'following' : 'follow'}</Text>
           </Pressable>

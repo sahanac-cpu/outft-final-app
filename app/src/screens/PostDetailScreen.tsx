@@ -1,15 +1,21 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../theme';
-import { POSTS } from '../data';
+import * as api from '../api';
 import { useApp } from '../state';
 import { Avatar, Header, Photo, Rule, SectionLabel, Tag } from '../ui';
 import { SaveSheet } from '../ui-save-sheet';
 
 export default function PostDetailScreen() {
-  const { params, goBack, navigate, showToast, isPostSaved, unsavePost } = useApp();
-  const post = params.post ?? POSTS[0];
-  const [liked, setLiked] = useState(false);
+  const { params, goBack, navigate, showToast, isPostSaved, unsavePost, live } = useApp();
+  const post = params.post!;
+  const [liked, setLiked] = useState(!!post.liked);
+  const [likeCount, setLikeCount] = useState(post.likes);
+  const toggleLike = () => {
+    if (!post.outfitId) return;
+    const nl = !liked; setLiked(nl); setLikeCount((c) => c + (nl ? 1 : -1));
+    api.setLike(post.outfitId, nl).catch((e) => { setLiked(!nl); setLikeCount((c) => c + (nl ? -1 : 1)); showToast(e.message); });
+  };
   const [sheetOpen, setSheetOpen] = useState(false);
   const savedIn = isPostSaved(post);
 
@@ -23,8 +29,8 @@ export default function PostDetailScreen() {
   };
 
   const openProfile = () => {
-    if (post.handle !== '@you') {
-      navigate('otherProfile', { personKey: post.handle.replace('@', '') });
+    if (post.ownerId && post.ownerId !== live.userId) {
+      navigate('otherProfile', { userId: post.ownerId, username: post.handle.replace('@', '') });
     }
   };
 
@@ -34,9 +40,7 @@ export default function PostDetailScreen() {
         title={post.handle}
         onBack={goBack}
         right={
-          <Pressable onPress={() => showToast('options')} hitSlop={12}>
-            <Text style={{ fontSize: 19, color: colors.ink }}>⋯</Text>
-          </Pressable>
+<View />
         }
       />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
@@ -53,17 +57,17 @@ export default function PostDetailScreen() {
           </View>
           <Rule style={{ marginVertical: 16 }} />
           <View style={s.actionsRow}>
-            <Pressable onPress={() => setLiked((v) => !v)} hitSlop={8}>
+            <Pressable onPress={toggleLike} hitSlop={8}>
               <Text style={{ fontSize: 20, color: liked ? colors.likeRed : colors.ink }}>{liked ? '♥' : '♡'}</Text>
             </Pressable>
-            <Pressable onPress={() => navigate('comments', { commentsKey: 'post-' + post.idx, post })} hitSlop={8}>
-              <Text style={{ fontSize: 18, color: colors.ink }}>💬</Text>
+            <Pressable onPress={() => navigate('comments', { post })} hitSlop={8}>
+              <Text style={{ fontSize: 18, color: colors.ink }}>💬 {post.comments ?? 0}</Text>
             </Pressable>
             <Pressable onPress={onBookmark} hitSlop={8}>
               <Text style={{ fontSize: 18, color: colors.ink }}>{savedIn ? '▣' : '▢'}</Text>
             </Pressable>
           </View>
-          <Text style={s.likes}>{post.likes + (liked ? 1 : 0)} likes</Text>
+          <Text style={s.likes}>{likeCount} likes</Text>
           <View style={s.dnaCard}>
             <SectionLabel>OUTFIT DNA</SectionLabel>
             <Text style={s.dnaText}>{post.dna}</Text>

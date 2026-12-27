@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../theme';
-import { commentsFor, Post } from '../data';
+import { Post } from '../data';
+import * as api from '../api';
 import { useApp } from '../state';
 import { Avatar, Photo, Rule, SectionLabel } from '../ui';
 import { SaveSheet } from '../ui-save-sheet';
@@ -10,7 +11,13 @@ const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 function FeedArticle({ post, idx }: { post: Post; idx: number }) {
   const { navigate, isPostSaved, unsavePost, showToast } = useApp();
-  const [liked, setLiked] = useState(false);
+  const [liked, setLiked] = useState(!!post.liked);
+  const [likeCount, setLikeCount] = useState(post.likes);
+  const toggleLike = () => {
+    if (!post.outfitId) return;
+    const nl = !liked; setLiked(nl); setLikeCount((c) => c + (nl ? 1 : -1));
+    api.setLike(post.outfitId, nl).catch((e) => { setLiked(!nl); setLikeCount((c) => c + (nl ? -1 : 1)); showToast(e.message); });
+  };
   const [sheetOpen, setSheetOpen] = useState(false);
   const savedIn = isPostSaved(post);
   const onBookmark = () => {
@@ -21,22 +28,24 @@ function FeedArticle({ post, idx }: { post: Post; idx: number }) {
       setSheetOpen(true);
     }
   };
-  const key = 'feed-' + idx;
-  const preview = commentsFor(key).slice(0, 2);
-  const goComments = () => navigate('comments', { commentsKey: key, post });
+  const goComments = () => navigate('comments', { post });
   const name = post.handle.replace('@', '');
   return (
     <View>
-      <View style={s.artHead}>
+      <Pressable style={s.artHead} onPress={() => post.ownerId && navigate('otherProfile', { userId: post.ownerId, username: name })}>
         <Avatar initials={post.ava} color={post.color} size={32} />
         <Text style={s.artName}>{name}</Text>
         <Text style={s.artDate}>{post.date}</Text>
-      </View>
+      </Pressable>
       <Photo uri={post.photoUri} tone={post.tone} style={s.artPhoto} />
       <Text style={s.artCaption}>{post.caption}</Text>
       <View style={s.artActions}>
-        <Pressable onPress={() => setLiked(!liked)} hitSlop={8}>
+        <Pressable onPress={toggleLike} hitSlop={8}>
           <Text style={{ fontSize: 18, color: liked ? colors.likeRed : colors.ink }}>{liked ? '♥' : '♡'}</Text>
+        </Pressable>
+        <Text style={{ fontSize: 12, color: colors.muted }}>{likeCount}</Text>
+        <Pressable onPress={goComments} hitSlop={8}>
+          <Text style={{ fontSize: 16, color: colors.ink }}>💬 {post.comments ?? 0}</Text>
         </Pressable>
         <Pressable onPress={onBookmark} hitSlop={8}>
           <Text style={{ fontSize: 16, color: colors.ink }}>{savedIn ? '▣' : '▢'}</Text>
@@ -77,10 +86,10 @@ export default function HomeScreen() {
       <View style={s.headerRow}>
         <Text style={s.wordmark}>outft.</Text>
         <View style={{ flexDirection: 'row', gap: 18 }}>
-          <Pressable onPress={() => showToast('messages coming soon')} hitSlop={8}>
+          <Pressable onPress={() => navigate('messages')} hitSlop={8}>
             <Text style={s.headerGlyph}>✉</Text>
           </Pressable>
-          <Pressable onPress={() => showToast('activity coming soon')} hitSlop={8}>
+          <Pressable onPress={() => navigate('activity')} hitSlop={8}>
             <Text style={s.headerGlyph}>🔔</Text>
           </Pressable>
         </View>

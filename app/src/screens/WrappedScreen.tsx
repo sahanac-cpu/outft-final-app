@@ -1,14 +1,22 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../theme';
-import { WRAPPED_SLIDES } from '../data';
 import { useApp } from '../state';
 import { PillButton } from '../ui';
 
 const CREAM = colors.creamDark;
 
 export default function WrappedScreen() {
-  const { navigate } = useApp();
+  const { navigate, live } = useApp();
+  const d = live.dna; const st = live.streakInfo;
+  const top = d?.aesthetics?.[0]; const second = d?.aesthetics?.[1];
+  const WRAPPED_SLIDES = [
+    { kicker: 'your trace so far', big: `${d?.outfit_count ?? 0} fits`, copy: 'every outfit you logged is part of your Style DNA' },
+    { kicker: 'dominant aesthetic', big: top?.label ?? 'still forming', copy: top ? `${top.pct}% of your DNA` : 'log a few outfits to reveal it', italic: true },
+    { kicker: 'runner up', big: second?.label ?? 'none yet', copy: second ? `${second.pct}% of your DNA` : 'your range will show as you log more' },
+    { kicker: 'signature tags', big: (d?.tags ?? []).slice(0, 2).join(' · ') || 'none yet', copy: 'the words your wardrobe keeps repeating' },
+    { kicker: 'consistency', big: `${st.longest}-day best streak`, copy: `current streak: ${st.current} ${st.current === 1 ? 'day' : 'days'}` },
+  ];
   const [idx, setIdx] = useState(0);
   const slide = WRAPPED_SLIDES[idx];
   const isLast = idx === WRAPPED_SLIDES.length - 1;

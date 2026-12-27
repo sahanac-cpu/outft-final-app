@@ -20,6 +20,10 @@ export interface Post {
   dna: string;
   tone: string;
   photoUri?: string;
+  outfitId?: string;
+  ownerId?: string;
+  liked?: boolean;
+  comments?: number;
 }
 
 export interface Person {

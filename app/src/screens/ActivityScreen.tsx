@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../theme';
-import { ACTIVITY_ITEMS } from '../data';
+import * as api from '../api';
 import { useApp } from '../state';
 import { Header, SectionLabel } from '../ui';
 
@@ -11,12 +11,8 @@ const GLYPHS: Record<string, string> = {
 
 export default function ActivityScreen() {
   const { navigate, showToast } = useApp();
-  const [voted, setVoted] = useState(false);
-
-  const vote = () => {
-    showToast('circle vote saved');
-    setVoted(true);
-  };
+  const [items, setItems] = useState<api.ActivityItem[] | null>(null);
+  useEffect(() => { api.getActivity().then(setItems).catch((e) => { showToast(e.message); setItems([]); }); }, []);
 
   return (
     <View style={s.root}>
@@ -30,27 +26,9 @@ export default function ActivityScreen() {
           </Pressable>
         </View>
 
-        <View style={s.voteCard}>
-          <SectionLabel>PRIVATE CIRCLE: DINNER LOOKS</SectionLabel>
-          <Text style={s.voteCopy}>
-            Maya, Noor, and Lila are voting on your two saved options for tonight.
-          </Text>
-          {voted ? (
-            <Text style={s.votedText}>your circle picked this look</Text>
-          ) : (
-            <View style={{ gap: 10 }}>
-              <Pressable style={s.voteBtn} onPress={vote}>
-                <Text style={s.voteBtnText}>Look A — 67% chose structured black</Text>
-              </Pressable>
-              <Pressable style={s.voteBtn} onPress={vote}>
-                <Text style={s.voteBtnText}>Look B — 33% chose silk neutral</Text>
-              </Pressable>
-            </View>
-          )}
-        </View>
-
         <View style={{ paddingHorizontal: 22 }}>
-          {ACTIVITY_ITEMS.map((item, i) => (
+          {items === null ? null : items.length === 0 ? <Text style={{ fontFamily: fonts.serifItalic, color: colors.muted, paddingTop: 20 }}>Nothing yet. Likes and comments on your fits show up here.</Text> : null}
+          {(items ?? []).map((item, i) => (
             <Pressable key={i} style={s.row} onPress={() => navigate(item.go as any)}>
               <View style={s.glyphCircle}>
                 <Text style={[s.glyph, item.icon === 'streak' && { color: colors.flame }]}>

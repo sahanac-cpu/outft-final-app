@@ -1,29 +1,28 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { colors, fonts } from '../theme';
-import { Comment, commentsFor, POSTS } from '../data';
 import { useApp } from '../state';
 import { Avatar, Header, Photo } from '../ui';
+import * as api from '../api';
 
 export default function CommentsScreen() {
-  const { params, goBack } = useApp();
-  const key = params.commentsKey ?? 'detail';
-  const post = params.post ?? POSTS[0];
-
-  const initial = useMemo(() => commentsFor(key), [key]);
-  const [added, setAdded] = useState<Comment[]>([]);
-  const [likedIdx, setLikedIdx] = useState<Record<number, boolean>>({});
+  const { params, goBack, showToast, profileName, refreshAll } = useApp();
+  const post = params.post!;
+  const [comments, setComments] = useState<api.CommentRow[]>([]);
   const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => post.outfitId ? api.getComments(post.outfitId).then(setComments).catch((e) => showToast(e.message)) : Promise.resolve();
+  useEffect(() => { load(); }, []);
 
-  const comments = [...initial, ...added];
-
-  const send = () => {
+  const send = async () => {
     const t = text.trim();
-    if (!t) return;
-    setAdded((a) => [...a, { ava: 'EV', color: '#CDB89B', name: '@you', text: t, time: 'just now' }]);
-    setText('');
+    if (!t || busy || !post.outfitId) return;
+    setBusy(true);
+    try { await api.addComment(post.outfitId, t); setText(''); refreshAll(); await load(); }
+    catch (e: any) { showToast(e.message ?? 'Could not post'); }
+    finally { setBusy(false); }
   };
 
   return (
@@ -41,27 +40,23 @@ export default function CommentsScreen() {
       </View>
       <FlatList
         data={comments}
-        keyExtractor={(_, i) => String(i)}
+        keyExtractor={(c) => c.id}
+        ListEmptyComponent={<Text style={{ fontFamily: fonts.serifItalic, color: colors.muted, padding: 22 }}>No comments yet. Be the first.</Text>}
         ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: '#F0EBE3' }} />}
-        renderItem={({ item, index }) => (
+        renderItem={({ item }) => (
           <View style={s.row}>
-            <Avatar initials={item.ava} color={item.color} size={32} />
+            <Avatar initials={api.initials(item.display_name)} color={api.colorFor(item.username)} size={32} />
             <View style={{ flex: 1 }}>
               <Text style={s.cName}>
-                {item.name} <Text style={s.cTime}>{item.time}</Text>
+                @{item.username} <Text style={s.cTime}>{api.ago(item.created_at)}</Text>
               </Text>
-              <Text style={s.cText}>{item.text}</Text>
+              <Text style={s.cText}>{item.body}</Text>
             </View>
-            <Pressable onPress={() => setLikedIdx((m) => ({ ...m, [index]: !m[index] }))} hitSlop={8}>
-              <Text style={{ fontSize: 14, color: likedIdx[index] ? colors.likeRed : colors.faint }}>
-                {likedIdx[index] ? '♥' : '♡'}
-              </Text>
-            </Pressable>
           </View>
         )}
       />
       <View style={s.inputBar}>
-        <Avatar initials="EV" color="#CDB89B" size={32} />
+        <Avatar initials={api.initials(profileName || "You")} color="#CDB89B" size={32} />
         <TextInput
           style={s.input}
           value={text}

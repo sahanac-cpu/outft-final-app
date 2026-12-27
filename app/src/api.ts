@@ -156,7 +156,7 @@ export async function getMyOutfits(): Promise<Post[]> {
       idx: 1000 + i, handle: '@' + (me?.username ?? 'you'), ava: initials(me?.display_name ?? 'You'), color: avatarColors.you,
       date: new Date(r.captured_at).toDateString().slice(4), caption: r.caption || a?.insight || '',
       tags: (a?.traits ?? []).map((t: any) => t.label).slice(0, 3), likes: 0, dna: a?.insight ?? '', tone: '#DFDFDF',
-      photoUri: urls[r.original_object_path],
+      photoUri: urls[r.original_object_path], outfitId: r.id, ownerId: u.user!.id,
     } as Post;
   });
 }
@@ -176,6 +176,135 @@ export async function feedToPosts(items: FeedItem[]): Promise<Post[]> {
     date: new Date(it.captured_at).toDateString().slice(4), caption: it.caption || it.insight || '',
     tags: (it.scores ?? []).slice(0, 2).map((s) => s.label.toLowerCase()),
     likes: 0, dna: it.match ? `${it.match}% echo · ${it.insight ?? ''}` : it.insight ?? '', tone: '#DFDFDF',
-    photoUri: urls[it.path],
+    photoUri: urls[it.path], outfitId: it.outfit_id, ownerId: it.owner_id,
   }));
+}
+
+// ---------- social: likes, comments, saved boards, messages, profiles ----------
+export interface Social { likes: number; comments: number; liked: boolean }
+export async function getSocial(ids: string[]): Promise<Record<string, Social>> {
+  const u = [...new Set(ids.filter(Boolean))];
+  if (!u.length) return {};
+  const { data, error } = await supabase.rpc('get_outfit_social', { p_ids: u }); err(error);
+  const m: Record<string, Social> = {};
+  (data ?? []).forEach((r: any) => { m[r.outfit_id] = { likes: Number(r.likes), comments: Number(r.comments), liked: r.liked }; });
+  return m;
+}
+export async function withSocial(posts: Post[]): Promise<Post[]> {
+  try {
+    const m = await getSocial(posts.map((p) => p.outfitId!));
+    return posts.map((p) => { const x = m[p.outfitId ?? '']; return x ? { ...p, likes: x.likes, comments: x.comments, liked: x.liked } : p; });
+  } catch { return posts; }
+}
+export async function setLike(outfitId: string, like: boolean) {
+  const { data: u } = await supabase.auth.getUser(); if (!u.user) throw new Error('Please log in again.');
+  const r = like
+    ? await supabase.from('outfit_likes').upsert({ outfit_id: outfitId, user_id: u.user.id }, { onConflict: 'outfit_id,user_id' })
+    : await supabase.from('outfit_likes').delete().eq('outfit_id', outfitId).eq('user_id', u.user.id);
+  err(r.error);
+}
+
+export interface CommentRow { id: string; body: string; created_at: string; author_id: string; username: string; display_name: string }
+async function namesFor(ids: string[]): Promise<Record<string, { username: string; display_name: string }>> {
+  const u = [...new Set(ids)]; if (!u.length) return {};
+  const { data } = await supabase.from('profiles').select('user_id, username, display_name').in('user_id', u);
+  const m: Record<string, any> = {};
+  (data ?? []).forEach((p: any) => { m[p.user_id] = { username: String(p.username), display_name: p.display_name }; });
+  return m;
+}
+export async function getComments(outfitId: string): Promise<CommentRow[]> {
+  const { data, error } = await supabase.from('outfit_comments').select('id, body, created_at, author_id')
+    .eq('outfit_id', outfitId).order('created_at', { ascending: true }).limit(200);
+  err(error);
+  const rows = data ?? [];
+  const n = await namesFor(rows.map((r: any) => r.author_id));
+  return rows.map((r: any) => ({ ...r, username: n[r.author_id]?.username ?? 'user', display_name: n[r.author_id]?.display_name ?? 'User' }));
+}
+export async function addComment(outfitId: string, body: string) {
+  const { error } = await supabase.from('outfit_comments').insert({ outfit_id: outfitId, body: body.trim() }); err(error);
+}
+
+export const BOARDS = ['Night out', 'Work', 'Gym', 'Inspo'];
+export async function postsByIds(ids: string[]): Promise<Post[]> {
+  if (!ids.length) return [];
+  const { data } = await supabase.from('outfits')
+    .select('id, owner_id, caption, category, captured_at, original_object_path, style_analyses!outfits_latest_analysis_fk(insight, traits)').in('id', ids);
+  const rows = (data ?? []) as any[];
+  const urls = await signedUrls(rows.map((r) => r.original_object_path));
+  const n = await namesFor(rows.map((r) => r.owner_id));
+  const posts = rows.map((r, i) => {
+    const a = Array.isArray(r.style_analyses) ? r.style_analyses[0] : r.style_analyses;
+    const nm = n[r.owner_id];
+    return {
+      idx: 3000 + i, handle: '@' + (nm?.username ?? 'user'), ava: initials(nm?.display_name ?? 'User'), color: colorFor(nm?.username ?? 'u'),
+      date: new Date(r.captured_at).toDateString().slice(4), caption: r.caption || a?.insight || '',
+      tags: (a?.traits ?? []).map((t: any) => t.label).slice(0, 3), likes: 0, dna: a?.insight ?? '', tone: '#DFDFDF',
+      photoUri: urls[r.original_object_path], outfitId: r.id, ownerId: r.owner_id,
+    } as Post;
+  });
+  return withSocial(posts);
+}
+export async function getSaved(): Promise<Record<string, Post[]>> {
+  const { data, error } = await supabase.from('saved_outfits').select('outfit_id, board, created_at').order('created_at', { ascending: false });
+  err(error);
+  const rows = data ?? [];
+  const posts = await postsByIds(rows.map((r: any) => r.outfit_id));
+  const byId = new Map(posts.map((p) => [p.outfitId, p]));
+  const out: Record<string, Post[]> = Object.fromEntries(BOARDS.map((b) => [b, [] as Post[]]));
+  rows.forEach((r: any) => { const p = byId.get(r.outfit_id); if (p) (out[r.board] ??= []).push(p); });
+  return out;
+}
+export async function saveOutfit(outfitId: string, board: string) {
+  const { data: u } = await supabase.auth.getUser(); if (!u.user) throw new Error('Please log in again.');
+  const { error } = await supabase.from('saved_outfits').upsert({ user_id: u.user.id, outfit_id: outfitId, board }, { onConflict: 'user_id,outfit_id' }); err(error);
+}
+export async function unsaveOutfit(outfitId: string) {
+  const { data: u } = await supabase.auth.getUser(); if (!u.user) return;
+  const { error } = await supabase.from('saved_outfits').delete().eq('outfit_id', outfitId).eq('user_id', u.user.id); err(error);
+}
+
+export interface Conversation { partner_id: string; username: string | null; display_name: string | null; last_body: string; last_at: string; last_from_me: boolean }
+export async function getConversations(): Promise<Conversation[]> {
+  const { data, error } = await supabase.rpc('get_conversations'); err(error);
+  return ((data ?? []) as Conversation[]).sort((a, b) => b.last_at.localeCompare(a.last_at));
+}
+export interface Msg { id: string; sender_id: string; body: string; created_at: string }
+export async function getThread(partner: string): Promise<Msg[]> {
+  const { data: u } = await supabase.auth.getUser(); if (!u.user) return [];
+  const me = u.user.id;
+  const { data, error } = await supabase.from('messages').select('id, sender_id, body, created_at')
+    .or(`and(sender_id.eq.${me},recipient_id.eq.${partner}),and(sender_id.eq.${partner},recipient_id.eq.${me})`)
+    .order('created_at', { ascending: true }).limit(300);
+  err(error); return (data ?? []) as Msg[];
+}
+export async function sendMessage(partner: string, body: string) {
+  const { error } = await supabase.from('messages').insert({ recipient_id: partner, body: body.trim() }); err(error);
+}
+export interface ProfileCard {
+  user_id: string; username: string; display_name: string; since: string; outfit_count: number; followers: number; streak: number;
+  is_following: boolean; latest: { outfit_id: string; caption: string | null; path: string; captured_at: string } | null;
+}
+export async function getProfileCard(userId: string): Promise<ProfileCard | null> {
+  const { data, error } = await supabase.rpc('get_profile_card', { p_user: userId }); err(error); return data ?? null;
+}
+export function ago(iso: string): string {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return 'now'; if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h';
+  return Math.floor(s / 86400) + 'd';
+}
+export interface ActivityItem { icon: string; text: string; time: string; at: string; go: string }
+export async function getActivity(): Promise<ActivityItem[]> {
+  const { data: u } = await supabase.auth.getUser(); if (!u.user) return [];
+  const { data: mine } = await supabase.from('outfits').select('id').eq('owner_id', u.user.id).is('deleted_at', null);
+  const ids = (mine ?? []).map((o: any) => o.id); if (!ids.length) return [];
+  const [c, l] = await Promise.all([
+    supabase.from('outfit_comments').select('author_id, body, created_at').in('outfit_id', ids).neq('author_id', u.user.id).order('created_at', { ascending: false }).limit(20),
+    supabase.from('outfit_likes').select('user_id, created_at').in('outfit_id', ids).neq('user_id', u.user.id).order('created_at', { ascending: false }).limit(20),
+  ]);
+  const n = await namesFor([...(c.data ?? []).map((r: any) => r.author_id), ...(l.data ?? []).map((r: any) => r.user_id)]);
+  const items: ActivityItem[] = [
+    ...(c.data ?? []).map((r: any) => ({ icon: 'echo', text: `@${n[r.author_id]?.username ?? 'someone'} commented: ${r.body.slice(0, 60)}`, time: ago(r.created_at), at: r.created_at, go: 'profile' })),
+    ...(l.data ?? []).map((r: any) => ({ icon: 'echo', text: `@${n[r.user_id]?.username ?? 'someone'} liked your outfit`, time: ago(r.created_at), at: r.created_at, go: 'profile' })),
+  ];
+  return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
 }

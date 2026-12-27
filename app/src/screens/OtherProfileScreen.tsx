@@ -1,107 +1,91 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../theme';
 import { useApp } from '../state';
-import { PEOPLE } from '../data';
-import { Avatar, Photo, SectionLabel, Tag } from '../ui';
-
-const LIGHT = ['#FFFFFF', '#F0EBE3', '#E8D8C4', '#D8CFC4', '#E8E8E8'];
+import { Avatar, Photo, SectionLabel } from '../ui';
+import * as api from '../api';
 
 export default function OtherProfileScreen() {
-  const { navigate, goBack, params, following, toggleFollow, showToast } = useApp();
-  const key = params.personKey ?? 'lenav';
-  const person = PEOPLE.find((p) => p.key === key)!;
-  const isFollowing = following.includes(key);
+  const { navigate, goBack, params, showToast, live } = useApp();
+  const userId = params.userId ?? '';
+  const [card, setCard] = useState<api.ProfileCard | null | undefined>(undefined);
+  const [photo, setPhoto] = useState<string | undefined>();
+  const [following, setFollowing] = useState(false);
 
-  const post = {
-    idx: 300,
-    handle: '@' + key,
-    ava: person.ava,
-    color: person.color,
-    date: '22 June 2026',
-    caption: person.caption,
-    tags: person.postTags,
-    likes: 18,
-    dna: 'Their trace runs close to yours — shared palette discipline.',
-    tone: person.colors[3],
+  useEffect(() => {
+    api.getProfileCard(userId).then(async (c) => {
+      setCard(c); setFollowing(!!c?.is_following);
+      if (c?.latest?.path) { const u = await api.signedUrls([c.latest.path]); setPhoto(u[c.latest.path]); }
+    }).catch((e) => { showToast(e.message); setCard(null); });
+  }, [userId]);
+
+  if (card === undefined) return <ActivityIndicator style={{ marginTop: 80 }} color={colors.ink} />;
+  if (card === null) return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
+      <Text style={{ fontFamily: fonts.serifItalic, fontSize: 16, color: colors.muted }}>This profile is private or unavailable.</Text>
+      <Pressable onPress={goBack}><Text style={{ fontFamily: fonts.sansMedium, color: colors.ink }}>← back</Text></Pressable>
+    </View>
+  );
+  const isMe = userId === live.userId;
+  const key = card.username;
+  const toggle = async () => {
+    const prev = following; setFollowing(!prev);
+    try { const now = await api.toggleFollow(userId); setFollowing(now); showToast(now ? 'following @' + key : 'unfollowed'); api.getProfileCard(userId).then(setCard); }
+    catch (e: any) { setFollowing(prev); showToast(e.message); }
+  };
+  const open = async () => {
+    if (!card.latest) return;
+    const [post] = await api.postsByIds([card.latest.outfit_id]);
+    if (post) navigate('postDetail', { post });
   };
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.paper }} contentContainerStyle={{ paddingBottom: 48 }}>
       <View style={{ height: 240 }}>
-        <Photo tone={person.colors[2]} style={{ width: '100%', height: 240 }} />
+        <Photo uri={photo} tone="#C4B098" style={{ width: '100%', height: 240 }} />
         <Pressable onPress={goBack} hitSlop={12} style={st.backBtn}>
           <Text style={{ fontSize: 17, color: colors.paper }}>←</Text>
         </Pressable>
       </View>
 
       <View style={{ alignItems: 'center', marginTop: 20, paddingHorizontal: 22 }}>
-        <Text style={{ fontFamily: fonts.serif, fontSize: 30, color: colors.ink }}>{person.name}</Text>
+        <Text style={{ fontFamily: fonts.serif, fontSize: 30, color: colors.ink }}>{card.display_name}</Text>
         <Text style={{ fontFamily: fonts.sans, fontSize: 9, letterSpacing: 2, textTransform: 'uppercase', color: colors.sand, marginTop: 4 }}>
-          tracing since {person.since}
+          @{key} · tracing since {new Date(card.since).toDateString().slice(4, 7)} {new Date(card.since).getFullYear()}
         </Text>
       </View>
 
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10, marginTop: 18 }}>
-        <Pressable
-          onPress={() => { toggleFollow(key); showToast(isFollowing ? 'unfollowed' : 'following ' + person.name); }}
-          style={[st.pill, isFollowing && { backgroundColor: colors.ink }]}
-        >
-          <Text style={[st.pillText, isFollowing && { color: colors.paper }]}>
-            {isFollowing ? 'following' : 'follow'}
-          </Text>
-        </Pressable>
-        <Pressable onPress={() => navigate('chat', { personKey: key })} style={st.pill}>
-          <Text style={st.pillText}>message</Text>
-        </Pressable>
-      </View>
+      {!isMe && (
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10, marginTop: 18 }}>
+          <Pressable onPress={toggle} style={[st.pill, following && { backgroundColor: colors.ink }]}>
+            <Text style={[st.pillText, following && { color: colors.paper }]}>{following ? 'following' : 'follow'}</Text>
+          </Pressable>
+          <Pressable onPress={() => navigate('chat', { userId, username: key })} style={st.pill}>
+            <Text style={st.pillText}>message</Text>
+          </Pressable>
+        </View>
+      )}
 
       <View style={st.stats}>
-        <StatCell num={String(person.fits)} label="fits traced" />
+        <StatCell num={String(card.outfit_count)} label="fits shared" />
         <View style={st.statDiv} />
-        <StatCell num={String(person.echoes)} label="echoes found" />
+        <StatCell num={String(card.followers)} label="followers" />
         <View style={st.statDiv} />
-        <StatCell num={String(person.streak)} label="day streak" />
+        <StatCell num={String(card.streak)} label="day streak" />
       </View>
 
       <View style={{ paddingHorizontal: 22, gap: 12 }}>
-        <SectionLabel>THEIR TRACE</SectionLabel>
-        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-          {person.tags.map((t) => <Tag key={t} label={t} />)}
-        </View>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          {person.colors.map((c) => (
-            <View
-              key={c}
-              style={{
-                width: 22, height: 22, borderRadius: 11, backgroundColor: c,
-                borderWidth: LIGHT.includes(c) ? 1 : 0, borderColor: colors.line,
-              }}
-            />
-          ))}
-        </View>
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16 }}>
-          <SectionLabel>TODAY'S TRACE</SectionLabel>
-          <Text style={{ fontFamily: fonts.sans, fontSize: 10, color: colors.faint }}>22 June 2026</Text>
-        </View>
-
-        <Pressable onPress={() => navigate('postDetail', { post })} style={{ gap: 12 }}>
-          <Photo tone={person.colors[3]} style={{ width: '100%', aspectRatio: 3 / 4, borderRadius: 4 }} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Avatar initials={person.ava} color={person.color} size={32} />
-            <Text style={{ fontFamily: fonts.sans, fontSize: 12, color: colors.ink }}>@{key}</Text>
-          </View>
-          <Text style={{ fontFamily: fonts.serifItalic, fontSize: 15, color: colors.ink }}>{person.caption}</Text>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            {person.postTags.map((t) => <Tag key={t} label={t} />)}
-          </View>
-          <View style={{ flexDirection: 'row', gap: 16 }}>
-            <Text style={{ fontSize: 15, color: colors.ink }}>♡</Text>
-            <Text style={{ fontSize: 15, color: colors.ink }}>💬</Text>
-            <Text style={{ fontSize: 15, color: colors.ink }}>▢</Text>
-          </View>
-        </Pressable>
+        <SectionLabel>LATEST TRACE</SectionLabel>
+        {card.latest ? (
+          <Pressable onPress={open} style={{ gap: 12 }}>
+            <Photo uri={photo} tone="#DFDFDF" style={{ width: '100%', aspectRatio: 3 / 4, borderRadius: 4 }} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Avatar initials={api.initials(card.display_name)} color={api.colorFor(key)} size={32} />
+              <Text style={{ fontFamily: fonts.sans, fontSize: 12, color: colors.ink }}>@{key}</Text>
+            </View>
+            {!!card.latest.caption && <Text style={{ fontFamily: fonts.serifItalic, fontSize: 15, color: colors.ink }}>{card.latest.caption}</Text>}
+          </Pressable>
+        ) : <Text style={{ fontFamily: fonts.serifItalic, color: colors.muted }}>No shared fits yet.</Text>}
       </View>
     </ScrollView>
   );

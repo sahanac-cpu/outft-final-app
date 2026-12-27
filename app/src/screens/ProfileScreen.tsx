@@ -2,26 +2,34 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../theme';
 import { useApp } from '../state';
-import { BADGES, CATEGORIES, Post, SIGNATURE_COLORS } from '../data';
+import { CATEGORIES, Post, SIGNATURE_COLORS } from '../data';
 import { Photo, PillButton, Polaroid, SectionLabel, Tag } from '../ui';
 
 const TABS = ['Trace', 'Saves', 'Backlog', 'Badges'] as const;
 type TabKey = (typeof TABS)[number];
 
+const BADGE_DEFS = [
+  { name: 'First Fit', desc: 'Log your first outfit.', ok: (n: number, _l: number) => n >= 1 },
+  { name: 'Three in a Row', desc: 'Reach a 3-day streak.', ok: (_n: number, l: number) => l >= 3 },
+  { name: 'Week Warrior', desc: 'Reach a 7-day streak.', ok: (_n: number, l: number) => l >= 7 },
+  { name: 'Ten Fits', desc: 'Log 10 outfits.', ok: (n: number, _l: number) => n >= 10 },
+  { name: 'Archivist', desc: 'Log 30 outfits.', ok: (n: number, _l: number) => n >= 30 },
+  { name: 'Fortnight', desc: 'Reach a 14-day streak.', ok: (_n: number, l: number) => l >= 14 },
+];
 const BOARD_NAMES = ['Night out', 'Work', 'Gym', 'Inspo'];
-const BOARD_META = ['No. 12', 'No. 08', 'No. 05', 'No. 24'];
 const BADGE_GLYPHS = ['✦', '◆', '○', '◇', '✧', '★'];
 const GROUPINGS = ['occasions', 'months', 'years'] as const;
 
 const LIGHT_DOT = (c: string) => ['#FFFFFF', '#F0EBE3', '#E8D8C4'].includes(c.toUpperCase()) || ['#FFFFFF', '#F0EBE3', '#E8D8C4'].includes(c);
 
 export default function ProfileScreen() {
-  const { navigate, showToast, latestOutfit, profileName, collections, live, logout } = useApp();
+  const { navigate, showToast, latestOutfit, profileName, savedPosts, live, logout } = useApp();
   const streak = live.streakInfo.current;
   const [confirmDel, setConfirmDel] = useState(false);
   const [tab, setTab] = useState<TabKey>('Trace');
   const [grouping, setGrouping] = useState<(typeof GROUPINGS)[number]>('occasions');
 
+  const BADGES = BADGE_DEFS.map((b) => ({ name: b.name, desc: b.desc, unlocked: b.ok(live.dna?.outfit_count ?? 0, live.streakInfo.longest) }));
   const sigTags = live.dna?.tags?.length ? live.dna.tags.slice(0, 4) : latestOutfit?.result.tags ?? ['log a fit', 'to see', 'your tags'];
   const totalFits = live.dna?.outfit_count ?? 0;
   const byMonth: Record<string, Post[]> = {};
@@ -134,13 +142,13 @@ export default function ProfileScreen() {
                 width={150}
                 tone={['#C4B098', '#B4A898', '#D8CFC4', '#E8D8C4'][i % 4]}
                 tiltIndex={i}
-                meta={BOARD_META[i]}
+                meta={'No. ' + String(savedPosts[name]?.length ?? 0).padStart(2, '0')}
                 number={name}
                 onPress={() => navigate('collection', { collectionName: name })}
               />
               <Text style={{ fontFamily: fonts.serifItalic, fontSize: 14, color: colors.ink, marginTop: 12 }}>{name}</Text>
               <Text style={{ fontFamily: fonts.sans, fontSize: 10, color: colors.faint, marginTop: 2 }}>
-                {collections[name] ?? 0} fits
+                {savedPosts[name]?.length ?? 0} fits
               </Text>
             </Pressable>
           ))}
@@ -174,6 +182,39 @@ export default function ProfileScreen() {
             <PolaroidGrid key={k} title={k} posts={posts} onTap={(p) => navigate('postDetail', { post: p })} />
           ))}
 
+          <Pressable onPress={() => navigate('premium')} style={st.lockRow}>
+            <Text style={{ fontFamily: fonts.sans, fontSize: 11, color: colors.sand }}>
+              Unlock full archive · premium only
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
+      {tab === 'Badges' && (
+        <View style={{ paddingHorizontal: 22, paddingTop: 24 }}>
+          <Text style={{ fontFamily: fonts.sans, fontSize: 11, color: colors.sand, textAlign: 'center' }}>
+            {BADGES.filter((b) => b.unlocked).length} of {BADGES.length} unlocked
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginTop: 18 }}>
+            {BADGES.map((b, i) => (
+              <Pressable
+                key={b.name}
+                onPress={() => showToast(b.desc)}
+                style={[st.badgeCard, !b.unlocked && { borderStyle: 'dashed', opacity: 0.5 }]}
+              >
+                <View style={st.badgeCircle}>
+                  <Text style={{ fontSize: 18, color: colors.ink }}>{BADGE_GLYPHS[i % BADGE_GLYPHS.length]}</Text>
+                </View>
+                <Text style={{ fontFamily: fonts.serif, fontSize: 15, color: colors.ink, marginTop: 10, textAlign: 'center' }}>
+                  {b.name}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      )}
+
+      <View style={{ paddingHorizontal: 22, paddingTop: 8 }}>
           <Pressable onPress={logout} style={{ marginTop: 36, alignItems: 'center' }}>
             <Text style={{ fontFamily: fonts.sansMedium, fontSize: 11, letterSpacing: 2, color: colors.ink }}>LOG OUT</Text>
           </Pressable>
@@ -192,37 +233,7 @@ export default function ProfileScreen() {
             </Text>
           </Pressable>
 
-          <Pressable onPress={() => navigate('premium')} style={st.lockRow}>
-            <Text style={{ fontFamily: fonts.sans, fontSize: 11, color: colors.sand }}>
-              Unlock full archive · premium only
-            </Text>
-          </Pressable>
-        </View>
-      )}
-
-      {tab === 'Badges' && (
-        <View style={{ paddingHorizontal: 22, paddingTop: 24 }}>
-          <Text style={{ fontFamily: fonts.sans, fontSize: 11, color: colors.sand, textAlign: 'center' }}>
-            5 of 6 unlocked
-          </Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginTop: 18 }}>
-            {BADGES.map((b, i) => (
-              <Pressable
-                key={b.name}
-                onPress={() => (b.unlocked ? showToast(b.desc) : navigate('premium'))}
-                style={[st.badgeCard, !b.unlocked && { borderStyle: 'dashed', opacity: 0.5 }]}
-              >
-                <View style={st.badgeCircle}>
-                  <Text style={{ fontSize: 18, color: colors.ink }}>{BADGE_GLYPHS[i % BADGE_GLYPHS.length]}</Text>
-                </View>
-                <Text style={{ fontFamily: fonts.serif, fontSize: 15, color: colors.ink, marginTop: 10, textAlign: 'center' }}>
-                  {b.name}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-      )}
+      </View>
     </ScrollView>
   );
 }
